@@ -2,6 +2,7 @@
 # Licensed under the MIT License.
 
 import argparse
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -1118,6 +1119,136 @@ class TestAuthAzureCli:
         mock_fab_auth_instance.set_access_mode.assert_called_with("azure_cli")
 
 
+class TestAuthRedirectPort:
+    """Command-level tests for fixed browser callback ports."""
+
+    def test_redirect_port_starts_browser_authentication_success(
+        self, mock_fab_auth: dict[str, Any], mock_fab_context: dict[str, Any]
+    ) -> None:
+        args = prepare_auth_args({"redirect_port": 8400, "tenant": "tenant-id"})
+
+        with patch("fabric_cli.utils.fab_ui.prompt_select_item") as prompt:
+            result = fab_auth.init(args)
+
+        prompt.assert_not_called()
+        auth = mock_fab_auth["instance"]
+        auth.set_access_mode.assert_called_once_with(
+            "user", "tenant-id", enable_broker=False
+        )
+        auth._set_broker_enabled.assert_called_once_with(True)
+        for scope in [
+            fab_constant.SCOPE_FABRIC_DEFAULT,
+            fab_constant.SCOPE_ONELAKE_DEFAULT,
+            fab_constant.SCOPE_AZURE_DEFAULT,
+        ]:
+            auth.get_access_token.assert_any_call(scope=scope, redirect_port=8400)
+        assert_fab_context(mock_fab_context)
+        assert result is True
+
+    @pytest.mark.parametrize("redirect_port", [-1, 0, 65536])
+    def test_redirect_port_rejects_out_of_range_value_failure(
+        self, mock_fab_auth: dict[str, Any], redirect_port: int
+    ) -> None:
+        args = prepare_auth_args({"redirect_port": redirect_port})
+
+        with pytest.raises(FabricCLIError) as ex:
+            fab_auth.init(args)
+
+        assert ex.value.status_code == fab_constant.ERROR_INVALID_INPUT
+        assert ex.value.message == ErrorMessages.Auth.invalid_redirect_port()
+        assert_fab_auth_not_called(mock_fab_auth)
+
+    @pytest.mark.parametrize(
+        ("other_auth_arg", "expected_flag"),
+        [
+            pytest.param({"azure_cli": True}, "--azure-cli", id="azure-cli"),
+            pytest.param({"identity": True}, "--identity", id="identity"),
+            pytest.param({"username": "client-id"}, "--username", id="username"),
+            pytest.param({"username": ""}, "--username", id="empty-username"),
+            pytest.param({"password": "secret"}, "--password", id="password"),
+            pytest.param({"password": ""}, "--password", id="empty-password"),
+            pytest.param(
+                {"certificate": "certificate.pem"},
+                "--certificate",
+                id="certificate",
+            ),
+            pytest.param(
+                {"certificate": ""},
+                "--certificate",
+                id="empty-certificate",
+            ),
+            pytest.param(
+                {"federated_token": "token"},
+                "--federated-token",
+                id="federated-token",
+            ),
+            pytest.param(
+                {"federated_token": ""},
+                "--federated-token",
+                id="empty-federated-token",
+            ),
+        ],
+    )
+    def test_redirect_port_rejects_non_user_authentication_failure(
+        self,
+        mock_fab_auth: dict[str, Any],
+        other_auth_arg: dict[str, Any],
+        expected_flag: str,
+    ) -> None:
+        args = prepare_auth_args({"redirect_port": 8400, **other_auth_arg})
+
+        with pytest.raises(FabricCLIError) as ex:
+            fab_auth.init(args)
+
+        assert ex.value.status_code == fab_constant.ERROR_INVALID_INPUT
+        assert ex.value.message == (
+            ErrorMessages.Auth.incompatible_authentication_arguments(
+                ["--redirect-port", expected_flag]
+            )
+        )
+        assert_fab_auth_not_called(mock_fab_auth)
+
+    @pytest.mark.parametrize("redirect_port", [1, 65535])
+    def test_redirect_port_accepts_boundary_value_success(
+        self,
+        mock_fab_auth: dict[str, Any],
+        mock_fab_context: dict[str, Any],
+        redirect_port: int,
+    ) -> None:
+        args = prepare_auth_args({"redirect_port": redirect_port})
+
+        result = fab_auth.init(args)
+
+        auth = mock_fab_auth["instance"]
+        auth.set_access_mode.assert_called_once_with("user", None, enable_broker=False)
+        auth._set_broker_enabled.assert_called_once_with(True)
+        auth.get_access_token.assert_any_call(
+            scope=fab_constant.SCOPE_FABRIC_DEFAULT,
+            redirect_port=redirect_port,
+        )
+        assert result is True
+
+    def test_redirect_port_restores_broker_after_failure(
+        self, mock_fab_auth: dict[str, Any]
+    ) -> None:
+        args = prepare_auth_args({"redirect_port": 8400, "tenant": "tenant-id"})
+        auth = mock_fab_auth["instance"]
+        original_error = FabricCLIError(
+            ErrorMessages.Auth.redirect_port_unavailable(8400),
+            fab_constant.ERROR_AUTHENTICATION_FAILED,
+        )
+        auth.get_access_token.side_effect = original_error
+
+        with pytest.raises(FabricCLIError) as ex:
+            fab_auth.init(args)
+
+        assert ex.value is original_error
+        auth.set_access_mode.assert_called_once_with(
+            "user", "tenant-id", enable_broker=False
+        )
+        auth._set_broker_enabled.assert_called_once_with(True)
+
+
 class TestAuthArgumentValidation:
     def test_service_principal_certificate_allows_password(
         self, mock_fab_auth, mock_fab_context
@@ -1169,6 +1300,7 @@ def prepare_auth_args(args=None):
                 "certificate",
                 "federated_token",
                 "azure_cli",
+                "redirect_port",
             ]
         }
     )
@@ -1213,6 +1345,7 @@ def mock_fab_auth():
         get_access_token=MagicMock(return_value="mocked_access_token"),
         get_tenant_id=MagicMock(return_value="mocked_tenant_id"),
         set_access_mode=MagicMock(),
+        _set_broker_enabled=MagicMock(),
         set_tenant=MagicMock(),
         set_spn=MagicMock(),
         set_managed_identity=MagicMock(),

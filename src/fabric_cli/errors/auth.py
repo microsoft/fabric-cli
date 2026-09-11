@@ -141,3 +141,16 @@ class AuthErrors:
     @staticmethod
     def incompatible_authentication_arguments(arguments: list[str]) -> str:
         return f"Authentication arguments cannot be combined: {', '.join(arguments)}"
+
+    @staticmethod
+    def invalid_redirect_port() -> str:
+        """Return the error for an out-of-range browser redirect port."""
+        return "Value for --redirect-port must be between 1 and 65535"
+
+    @staticmethod
+    def redirect_port_unavailable(port: int) -> str:
+        """Return the error for a browser redirect port that cannot be bound."""
+        return (
+            f"Redirect port {port} is unavailable. Free the port or choose another "
+            "value for --redirect-port"
+        )

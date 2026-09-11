@@ -24,6 +24,8 @@ def init(args: Namespace) -> Any:
     ]
 
     _validate_azure_cli_auth_args(args)
+    _validate_redirect_port_args(args)
+    redirect_port = getattr(args, "redirect_port", None)
 
     utils_mem_store.clear_caches()
 
@@ -40,6 +42,15 @@ def init(args: Namespace) -> Any:
         FabAuth().set_managed_identity(args.username)
         _acquire_default_access_tokens(FabAuth())
         Context().context = FabAuth().get_tenant()
+
+    elif redirect_port is not None:
+        auth = FabAuth()
+        try:
+            auth.set_access_mode("user", args.tenant, enable_broker=False)
+            _acquire_default_access_tokens(auth, redirect_port=redirect_port)
+        finally:
+            auth._set_broker_enabled(True)
+        Context().context = auth.get_tenant()
 
     elif any([args.username, args.password]):
         if not (
@@ -326,13 +337,63 @@ def _validate_azure_cli_auth_args(
         )
 
 
+def _validate_redirect_port_args(args: Namespace) -> None:
+    redirect_port = getattr(args, "redirect_port", None)
+    if redirect_port is None:
+        return
+
+    if not 1 <= redirect_port <= 65535:
+        raise FabricCLIError(
+            ErrorMessages.Auth.invalid_redirect_port(),
+            fab_constant.ERROR_INVALID_INPUT,
+        )
+
+    boolean_auth_args = {
+        "azure_cli": "--azure-cli",
+        "identity": "--identity",
+    }
+    valued_auth_args = {
+        "username": "--username",
+        "password": "--password",
+        "certificate": "--certificate",
+        "federated_token": "--federated-token",
+    }
+    incompatible = (
+        ["--redirect-port"]
+        + [
+            flag
+            for attribute, flag in boolean_auth_args.items()
+            if getattr(args, attribute, False)
+        ]
+        + [
+            flag
+            for attribute, flag in valued_auth_args.items()
+            if getattr(args, attribute, None) is not None
+        ]
+    )
+    if len(incompatible) > 1:
+        raise FabricCLIError(
+            ErrorMessages.Auth.incompatible_authentication_arguments(incompatible),
+            fab_constant.ERROR_INVALID_INPUT,
+        )
+
+
 def _get_token_info_from_bearer_token(bearer_token: str) -> Optional[dict[str, str]]:
     return FabAuth()._get_claims_from_token(
         bearer_token, ["upn", "oid", "tid", "appid"]
     )
 
 
-def _acquire_default_access_tokens(auth: FabAuth) -> None:
-    auth.get_access_token(scope=fab_constant.SCOPE_FABRIC_DEFAULT)
-    auth.get_access_token(scope=fab_constant.SCOPE_ONELAKE_DEFAULT)
-    auth.get_access_token(scope=fab_constant.SCOPE_AZURE_DEFAULT)
+def _acquire_default_access_tokens(
+    auth: FabAuth, redirect_port: Optional[int] = None
+) -> None:
+    scopes = [
+        fab_constant.SCOPE_FABRIC_DEFAULT,
+        fab_constant.SCOPE_ONELAKE_DEFAULT,
+        fab_constant.SCOPE_AZURE_DEFAULT,
+    ]
+    for scope in scopes:
+        if redirect_port is None:
+            auth.get_access_token(scope=scope)
+        else:
+            auth.get_access_token(scope=scope, redirect_port=redirect_port)
