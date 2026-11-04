@@ -22,6 +22,14 @@ Execute a job synchronously, waiting for it to complete before returning control
 fab job run ws1.Workspace/pip1.DataPipeline
 ```
 
+Alternatively, use `job start --wait` (or `-w`) to wait for completion with the
+same completion and failure handling as `job run`. `--timeout` and
+`--polling_interval` are also supported with `--wait`.
+
+```
+fab job start ws1.Workspace/pip1.DataPipeline --wait --timeout 120
+```
+
 #### Run Job with Timeout
 
 Execute a job with a specific timeout limit in seconds.
@@ -361,4 +369,22 @@ Execute only vacuum operation to clean up old files.
 
 ```
 fab job run ws1.Workspace/lh1.Lakehouse -i '{"tableName": "orders", "vacuumSettings": {"retentionPeriod": "7.01:00:00"}}'
+```
+
+### Graph Model Jobs
+
+#### Refresh a Graph Model
+
+Refresh a graph model and wait for the job to complete.
+
+```
+fab job run ws1.Workspace/gm1.GraphModel
+```
+
+#### Refresh a Graph Model Asynchronously
+
+Start a graph model refresh without waiting for the job to complete.
+
+```
+fab job start ws1.Workspace/gm1.GraphModel
 ```

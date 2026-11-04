@@ -220,21 +220,18 @@ def init(args: Namespace) -> Any:
 
 
 def logout(args: Namespace) -> None:
-    FabAuth().logout()
-
-    # Clear cache and context including current and stale context files
-    utils_mem_store.clear_caches()
-    Context().reset_context()
+    FabAuth().logout_session()
 
     fab_ui.print_output_format(args, message="Logged out of Fabric account")
 
 
 def status(args: Namespace) -> None:
     auth = FabAuth()
-    identity_type = auth.get_identity_type()
-    tenant_id = auth.get_tenant_id()
+    initial_identity_type = auth.get_identity_type()
+    token_info_lookup_failed = False
 
     def __get_token_info(scope):
+        nonlocal token_info_lookup_failed
         try:
             token = auth.get_access_token(scope, interactive_renew=False)
         except FabricCLIError as e:
@@ -242,6 +239,7 @@ def status(args: Namespace) -> None:
                 fab_constant.ERROR_UNAUTHORIZED,
                 fab_constant.ERROR_AUTHENTICATION_FAILED,
             ]:
+                token_info_lookup_failed = True
                 return {}
             else:
                 raise e
@@ -250,11 +248,6 @@ def status(args: Namespace) -> None:
         return _get_token_info_from_bearer_token(token) if token else {}
 
     token_info = __get_token_info(fab_constant.SCOPE_FABRIC_DEFAULT)
-
-    upn = token_info.get("upn") or "N/A"
-    oid = token_info.get("oid") or "N/A"
-    tid = token_info.get("tid", tenant_id) or "N/A"
-    appid = token_info.get("appid") or "N/A"
 
     def __mask_token(scope):
         try:
@@ -278,6 +271,27 @@ def status(args: Namespace) -> None:
     fabric_secret = __mask_token(fab_constant.SCOPE_FABRIC_DEFAULT)
     storage_secret = __mask_token(fab_constant.SCOPE_ONELAKE_DEFAULT)
     azure_secret = __mask_token(fab_constant.SCOPE_AZURE_DEFAULT)
+
+    identity_type = auth.get_identity_type()
+    tenant_id = auth.get_tenant_id()
+
+    # Refresh token information after identity drift failures, when the session
+    # switches to environment-variable tokens or clears the Azure CLI identity
+    refresh_token_info = token_info_lookup_failed and fabric_secret != "N/A"
+    if refresh_token_info or (
+        identity_type is None and initial_identity_type == "azure_cli"
+    ):
+        token_info = __get_token_info(fab_constant.SCOPE_FABRIC_DEFAULT)
+        fabric_secret = __mask_token(fab_constant.SCOPE_FABRIC_DEFAULT)
+        storage_secret = __mask_token(fab_constant.SCOPE_ONELAKE_DEFAULT)
+        azure_secret = __mask_token(fab_constant.SCOPE_AZURE_DEFAULT)
+        identity_type = auth.get_identity_type()
+        tenant_id = auth.get_tenant_id()
+
+    upn = token_info.get("upn") or "N/A"
+    oid = token_info.get("oid") or "N/A"
+    tid = token_info.get("tid", tenant_id) or "N/A"
+    appid = token_info.get("appid") or "N/A"
 
     # Check login status
     is_logged_in = fabric_secret != "N/A"

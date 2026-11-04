@@ -9,12 +9,17 @@ import pytest
 from fabric_cli.core import fab_constant as constant
 from fabric_cli.core.fab_types import ItemType
 from tests.test_commands.conftest import (
+    clean_plan_item_companion_items,
     export_item_default_format_parameters,
     export_item_format_parameters,
     export_item_invalid_format_parameters,
     export_item_types_parameters,
     export_item_with_extension_parameters,
+    mkdir,
+    rm,
 )
+from tests.test_commands.processors import generate_random_string
+from tests.test_commands.utils import cli_path_join
 
 
 class TestExport:
@@ -46,13 +51,60 @@ class TestExport:
         export_path = tmp_path / f"{item.display_name}.{item_type.value}"
         assert export_path.is_dir()
         files = list(export_path.iterdir())
-        # Lakehouse exports contain more files than other item types
-        expected_file_count = 4 if item_type == ItemType.LAKEHOUSE else 2
+        # Lakehouse and Graph Model export contain more files than other item types
+        expected_file_count = 2
+        if item_type == ItemType.LAKEHOUSE:
+            expected_file_count = 4
+        elif item_type == ItemType.GRAPH_MODEL:
+            expected_file_count = 6
+
         assert len(files) == expected_file_count
         assert any(file.suffix == expected_file_extension for file in files)
         assert any(file.name == ".platform" for file in files)
         mock_print_done.assert_called_once()
         mock_print_warning.assert_called_once()
+
+    def test_export_plan_item_success(
+        self,
+        workspace,
+        cli_executor,
+        mock_print_done,
+        tmp_path,
+        mock_print_warning,
+        vcr_instance,
+        cassette_name,
+    ):
+        # Setup
+        item_display_name = generate_random_string(vcr_instance, cassette_name)
+        item_full_path = cli_path_join(
+            workspace.full_path, f"{item_display_name}.{ItemType.PLAN}"
+        )
+        mkdir(item_full_path)
+
+        # Reset mock
+        mock_print_done.reset_mock()
+        mock_print_warning.reset_mock()
+
+        # Execute command
+        cli_executor.exec_command(
+            f"export {item_full_path} --output {str(tmp_path)} --force"
+        )
+
+        # Assert
+        export_path = tmp_path / f"{item_display_name}.{ItemType.PLAN.value}"
+        assert export_path.is_dir()
+        files = list(export_path.iterdir())
+        expected_file_count = 2
+
+        assert len(files) == expected_file_count
+        assert any(file.suffix == ".json" for file in files)
+        assert any(file.name == ".platform" for file in files)
+        mock_print_done.assert_called_once()
+        mock_print_warning.assert_called_once()
+
+        # Cleanup
+        rm(item_full_path)
+        clean_plan_item_companion_items(workspace)
 
     @export_item_with_extension_parameters
     def test_export_item_home_directory_path_success(
@@ -88,8 +140,12 @@ class TestExport:
         export_path = output_dir / f"{item.display_name}.{item_type.value}"
         assert export_path.is_dir()
         files = list(export_path.iterdir())
-        # Lakehouse exports contain more files than other item types
-        expected_file_count = 4 if item_type == ItemType.LAKEHOUSE else 2
+        # Lakehouse and Graph Model export contain more files than other item types
+        expected_file_count = 2
+        if item_type == ItemType.LAKEHOUSE:
+            expected_file_count = 4
+        elif item_type == ItemType.GRAPH_MODEL:
+            expected_file_count = 6
         assert len(files) == expected_file_count
         assert any(file.suffix == expected_file_extension for file in files)
         assert any(file.name == ".platform" for file in files)
@@ -133,7 +189,12 @@ class TestExport:
 
     @export_item_types_parameters
     def test_export_item_invalid_output_path_failure(
-        self, item_factory, cli_executor, mock_print_done, assert_fabric_cli_error, item_type
+        self,
+        item_factory,
+        cli_executor,
+        mock_print_done,
+        assert_fabric_cli_error,
+        item_type,
     ):
         # Setup
         item = item_factory(item_type)
@@ -196,8 +257,7 @@ class TestExport:
             )
 
             # Assert notebook
-            notebook_export_path = tmp_path / \
-                f"{notebook.display_name}.Notebook"
+            notebook_export_path = tmp_path / f"{notebook.display_name}.Notebook"
             assert notebook_export_path.is_dir()
             files = list(notebook_export_path.iterdir())
             assert len(files) == 2
@@ -206,8 +266,7 @@ class TestExport:
 
             # Assert spark job definition
             sjd_export_path = (
-                tmp_path /
-                f"{spark_job_definition.display_name}.SparkJobDefinition"
+                tmp_path / f"{spark_job_definition.display_name}.SparkJobDefinition"
             )
             assert sjd_export_path.is_dir()
             files = list(sjd_export_path.iterdir())
@@ -242,8 +301,15 @@ class TestExport:
 
     @export_item_format_parameters
     def test_export_item_format_success(
-        self, item_factory, cli_executor, mock_print_done, tmp_path,
-        item_type, export_format, expected_file_extensions, expected_folders
+        self,
+        item_factory,
+        cli_executor,
+        mock_print_done,
+        tmp_path,
+        item_type,
+        export_format,
+        expected_file_extensions,
+        expected_folders,
     ):
         # Setup
         item = item_factory(item_type)
@@ -261,8 +327,7 @@ class TestExport:
         assert export_path.is_dir()
         files = list(export_path.iterdir())
         # +1 for .platform file
-        assert len(files) == len(expected_file_extensions) + \
-            len(expected_folders) + 1
+        assert len(files) == len(expected_file_extensions) + len(expected_folders) + 1
         for ext in expected_file_extensions:
             assert any(file.suffix == ext for file in files)
         assert any(file.name == ".platform" for file in files)
@@ -270,8 +335,13 @@ class TestExport:
 
     @export_item_default_format_parameters
     def test_export_item_default_format_success(
-        self, item_factory, cli_executor, mock_print_done, tmp_path,
-        item_type, expected_file_count
+        self,
+        item_factory,
+        cli_executor,
+        mock_print_done,
+        tmp_path,
+        item_type,
+        expected_file_count,
     ):
         # Setup
         item = item_factory(item_type)
@@ -326,12 +396,18 @@ class TestExport:
             ItemType.USER_DATA_FUNCTION: "Invalid format. No formats are supported",
             ItemType.GRAPH_QUERY_SET: "Invalid format. No formats are supported",
             ItemType.DIGITAL_TWIN_BUILDER: "Invalid format. No formats are supported",
-            ItemType.LAKEHOUSE: "Invalid format. No formats are supported"
+            ItemType.LAKEHOUSE: "Invalid format. No formats are supported",
+            ItemType.GRAPH_MODEL: "Invalid format. No formats are supported",
+            ItemType.ONTOLOGY: "Invalid format. No formats are supported",
+            ItemType.ANOMALY_DETECTOR: "Invalid format. No formats are supported",
+            ItemType.EVENT_SCHEMA_SET: "Invalid format. No formats are supported",
+            ItemType.ORG_APP: "Invalid format. No formats are supported",
+            ItemType.PLAN: "Invalid format. No formats are supported",
+            ItemType.DATA_BUILD_TOOL_JOB: "Invalid format. No formats are supported",
         }
 
         # Assert
-        assert_fabric_cli_error(
-            constant.ERROR_INVALID_INPUT, error_messages[item_type])
+        assert_fabric_cli_error(constant.ERROR_INVALID_INPUT, error_messages[item_type])
 
     def test_export_report_no_format_support_failure(
         self,
@@ -354,4 +430,5 @@ class TestExport:
 
         # Assert - should fail with error indicating no formats are supported
         assert_fabric_cli_error(
-            constant.ERROR_INVALID_INPUT, "No formats are supported")
+            constant.ERROR_INVALID_INPUT, "No formats are supported"
+        )
