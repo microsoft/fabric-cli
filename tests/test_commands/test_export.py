@@ -192,11 +192,13 @@ class TestExport:
         item_factory,
         cli_executor,
         mock_print_done,
+        mock_print_warning,
         tmp_path,
     ):
         """Test DataAgent export with nested Files/Config/ structure."""
         item = item_factory(ItemType.DATA_AGENT)
         mock_print_done.reset_mock()
+        mock_print_warning.reset_mock()
 
         cli_executor.exec_command(
             f"export {item.full_path} --output {str(tmp_path)} --force"
@@ -204,14 +206,22 @@ class TestExport:
 
         export_path = tmp_path / f"{item.display_name}.DataAgent"
         assert export_path.is_dir()
+        assert {entry.name for entry in export_path.iterdir()} == {
+            ".platform",
+            "Files",
+        }
 
         platform_file = export_path / ".platform"
         assert platform_file.is_file(), "Expected .platform file at root"
 
-        files_dir = export_path / "Files"
-        assert files_dir.is_dir(), "Expected Files/ directory"
+        data_agent_config = export_path / "Files" / "Config" / "data_agent.json"
+        assert data_agent_config.is_file(), "Expected Files/Config/data_agent.json"
+
+        stage_config = export_path / "Files" / "Config" / "draft" / "stage_config.json"
+        assert stage_config.is_file(), "Expected Files/Config/draft/stage_config.json"
 
         mock_print_done.assert_called_once()
+        mock_print_warning.assert_called_once()
 
     @export_item_types_parameters
     def test_export_item_invalid_output_path_failure(

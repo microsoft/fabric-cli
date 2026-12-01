@@ -1,15 +1,22 @@
 # Copyright (c) Microsoft Corporation.
 # Licensed under the MIT License.
 
+import base64
 import json
+import platform
 from argparse import Namespace
 from unittest.mock import Mock, patch
 
 import pytest
 
+from fabric_cli.core.fab_exceptions import FabricCLIError
+from fabric_cli.core.hiearchy.fab_hiearchy import Item, Tenant, Workspace
+from fabric_cli.utils import fab_cmd_export_utils as utils_export
+from fabric_cli.utils import fab_storage
 from fabric_cli.utils.fab_cmd_bulk_export_utils import (
     create_bulk_export_payload,
     export_definition_parts_to_storage,
+    is_command_supported,
     print_bulk_export_summary,
 )
 
@@ -258,3 +265,150 @@ class TestExportDefinitionPartsToStorage:
         assert (
             exported_def["definitionParts"][0]["path"] == "/f3/n1.Notebook/content.json"
         )
+
+
+def _b64_json(data: dict) -> str:
+    return base64.b64encode(json.dumps(data).encode("utf-8")).decode("utf-8")
+
+
+class TestBulkExportAgentItems:
+    def _make_workspace(self) -> Workspace:
+        tenant = Tenant(name="tenant", id="0000")
+        return Workspace(name="ws1", id="ws-id", parent=tenant, type="Workspace")
+
+    def test_is_command_supported_for_agent_items_success(self):
+        workspace = self._make_workspace()
+        data_agent = Item(
+            name="da1", id="da-id", parent=workspace, item_type="DataAgent"
+        )
+        ops_agent = Item(
+            name="oa1", id="oa-id", parent=workspace, item_type="OperationsAgent"
+        )
+        legacy_skill = Item(
+            name="skill1", id="skill-id", parent=workspace, item_type="AISkill"
+        )
+
+        assert is_command_supported(data_agent) is True
+        assert is_command_supported(ops_agent) is True
+        with pytest.raises(FabricCLIError):
+            is_command_supported(legacy_skill)
+
+    def test_summary_groups_agent_items_and_skips_legacy_ai_skill_success(self):
+        args = Namespace(output="/tmp/export")
+        items_support = {
+            "supported_items": [
+                _make_mock_item("DataAgent"),
+                _make_mock_item("OperationsAgent"),
+            ],
+            "unsupported_items": [
+                _make_mock_item("AISkill"),
+            ],
+        }
+
+        with patch("fabric_cli.utils.fab_ui.print_output_format") as mock_print:
+            print_bulk_export_summary(args, items_support)
+
+        data = mock_print.call_args.kwargs["data"][0]
+        assert data["exported"] == 2
+        assert data["exported_types"] == {"DataAgent": 1, "OperationsAgent": 1}
+        assert data["skipped"] == 1
+        assert data["skipped_types"] == {"AISkill": 1}
+
+    def test_bulk_export_writes_nested_data_agent_and_operations_agent_files_success(
+        self, tmp_path
+    ):
+        output_dir = tmp_path / "bulk_out"
+        output_dir.mkdir()
+        args = Namespace(
+            output=str(output_dir),
+            from_path="ws1.Workspace/parent.Folder/target.Folder",
+        )
+        response = {
+            "definitionParts": [
+                {
+                    "path": "/parent/target/da1.DataAgent/.platform",
+                    "payload": _b64_json({"metadata": {"type": "DataAgent"}}),
+                },
+                {
+                    "path": "/parent/target/da1.DataAgent/Files/Config/data_agent.json",
+                    "payload": _b64_json({"$schema": "dataAgent/2.1.0"}),
+                },
+                {
+                    "path": "/parent/target/da1.DataAgent/Files/Config/draft/stage_config.json",
+                    "payload": _b64_json({"aiInstructions": None}),
+                },
+                {
+                    "path": "/parent/target/oa1.OperationsAgent/.platform",
+                    "payload": _b64_json({"metadata": {"type": "OperationsAgent"}}),
+                },
+                {
+                    "path": "/parent/target/oa1.OperationsAgent/Configurations.json",
+                    "payload": _b64_json({"goals": ""}),
+                },
+            ]
+        }
+
+        with (
+            patch("fabric_cli.utils.fab_cmd_bulk_export_utils.fab_ui.print_grey"),
+            patch("fabric_cli.utils.fab_storage.fab_ui.print_grey"),
+        ):
+            export_definition_parts_to_storage(args, "target.Folder", response)
+
+        da_root = output_dir / "target" / "da1.DataAgent"
+        assert (da_root / ".platform").is_file()
+        assert json.loads(
+            (da_root / "Files" / "Config" / "data_agent.json").read_text()
+        ) == {"$schema": "dataAgent/2.1.0"}
+        assert json.loads(
+            (da_root / "Files" / "Config" / "draft" / "stage_config.json").read_text()
+        ) == {"aiInstructions": None}
+
+        oa_root = output_dir / "target" / "oa1.OperationsAgent"
+        assert (oa_root / ".platform").is_file()
+        assert json.loads((oa_root / "Configurations.json").read_text()) == {
+            "goals": ""
+        }
+
+    def test_data_agent_export_to_home_directory_path_success(
+        self, tmp_path, monkeypatch
+    ):
+        home_dir = tmp_path / "home"
+        output_dir = home_dir / "agent_exports" / "da1.DataAgent"
+        home_dir.mkdir()
+        (home_dir / "agent_exports").mkdir()
+        home_env = "USERPROFILE" if platform.system() == "Windows" else "HOME"
+        monkeypatch.setenv(home_env, str(home_dir))
+
+        export_path = fab_storage.get_export_path("~/agent_exports")
+        export_path["path"] = f"{export_path['path']}/da1.DataAgent"
+        decoded = utils_export.decode_payload(
+            {
+                "definition": {
+                    "parts": [
+                        {
+                            "path": ".platform",
+                            "payload": _b64_json({"metadata": {"type": "DataAgent"}}),
+                        },
+                        {
+                            "path": "Files/Config/data_agent.json",
+                            "payload": _b64_json({"$schema": "dataAgent/2.1.0"}),
+                        },
+                        {
+                            "path": "Files/Config/draft/stage_config.json",
+                            "payload": _b64_json({"aiInstructions": None}),
+                        },
+                    ]
+                }
+            }
+        )
+
+        with patch("fabric_cli.utils.fab_storage.fab_ui.print_grey"):
+            utils_export.export_json_parts(
+                Namespace(), decoded["definition"], export_path
+            )
+
+        assert (output_dir / ".platform").is_file()
+        assert (output_dir / "Files" / "Config" / "data_agent.json").is_file()
+        assert (
+            output_dir / "Files" / "Config" / "draft" / "stage_config.json"
+        ).is_file()

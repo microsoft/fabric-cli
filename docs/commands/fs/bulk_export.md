@@ -27,6 +27,7 @@ The `bulk-export` command exports all supported items from a workspace or folder
 ## Limitations
 
 - Folder-level bulk export is not supported when the folder contains an `Ontology` item.
+- `OperationsAgent` is in preview and supports user identity authentication only; service principal and managed identity authentication are not supported by the Fabric API when exporting `OperationsAgent` items.
 
 **Supported Item Types:**
 
