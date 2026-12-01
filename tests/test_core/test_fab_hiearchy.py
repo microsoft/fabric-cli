@@ -137,8 +137,7 @@ def test_create_virtual_item_success():
     workspace = Workspace(
         name="My workspace", id="workspace_id", parent=tenant, type="Personal"
     )
-    container = VirtualItemContainer(
-        name=".sparkpools", id=None, parent=workspace)
+    container = VirtualItemContainer(name=".sparkpools", id=None, parent=workspace)
     item = VirtualItem(
         name="mySparkPool",
         id="virtual_item_id",
@@ -356,14 +355,40 @@ def test_command_support_success():
         report_item.check_command_support(Command.FS_START)
     assert e.value.status_code == fab_constant.ERROR_UNSUPPORTED_COMMAND
 
+    for agent_type in ["DataAgent", "OperationsAgent"]:
+        agent_item = Item(
+            name="agent_name",
+            id="agent_id",
+            parent=workspace,
+            item_type=agent_type,
+        )
+        for command in [
+            Command.FS_CD,
+            Command.FS_EXISTS,
+            Command.FS_OPEN,
+            Command.FS_EXPORT,
+            Command.FS_IMPORT,
+            Command.FS_GET,
+            Command.FS_SET,
+            Command.FS_RM,
+            Command.FS_MKDIR,
+            Command.FS_CP,
+            Command.FS_MV,
+            Command.FS_BULKEXPORT,
+        ]:
+            assert agent_item.check_command_support(command)
+
+        with pytest.raises(FabricCLIError) as e:
+            agent_item.check_command_support(Command.FS_START)
+        assert e.value.status_code == fab_constant.ERROR_UNSUPPORTED_COMMAND
+
 
 def test_create_virtual_item_container_success():
     tenant = Tenant(name="tenant_name", id="0000")
     workspace = Workspace(
         name="My workspace", id="workspace_id", parent=tenant, type="Personal"
     )
-    container = VirtualItemContainer(
-        name=".sparkpools", id=None, parent=workspace)
+    container = VirtualItemContainer(name=".sparkpools", id=None, parent=workspace)
     assert container.parent == workspace
     assert container.tenant.id == "0000"
     assert container.tenant.name == "tenant_name.Tenant"
@@ -414,9 +439,13 @@ def test_get_item_payloads_success():
     }
 
     # Check that the payload is correct
-    with patch("fabric_cli.utils.fab_cmd_import_utils._build_definition", side_effect=_mock_build):
-        assert get_payload_for_item_type(
-            "dummy", notebook, "ipynb") == _expected_payload
+    with patch(
+        "fabric_cli.utils.fab_cmd_import_utils._build_definition",
+        side_effect=_mock_build,
+    ):
+        assert (
+            get_payload_for_item_type("dummy", notebook, "ipynb") == _expected_payload
+        )
 
     # Test Spark Job Definition
     spark_job_def = Item(
@@ -437,9 +466,14 @@ def test_get_item_payloads_success():
     }
 
     # Check that the payload is correct
-    with patch("fabric_cli.utils.fab_cmd_import_utils._build_definition", side_effect=_mock_build):
-        assert get_payload_for_item_type("dummy",
-                                         spark_job_def, "SparkJobDefinitionV2") == _expected_payload
+    with patch(
+        "fabric_cli.utils.fab_cmd_import_utils._build_definition",
+        side_effect=_mock_build,
+    ):
+        assert (
+            get_payload_for_item_type("dummy", spark_job_def, "SparkJobDefinitionV2")
+            == _expected_payload
+        )
 
     _expected_payload = {
         "type": "SparkJobDefinition",
@@ -452,9 +486,14 @@ def test_get_item_payloads_success():
     }
 
     # Check that the payload is correct
-    with patch("fabric_cli.utils.fab_cmd_import_utils._build_definition", side_effect=_mock_build):
-        assert get_payload_for_item_type(
-            "dummy", spark_job_def, "SparkJobDefinitionV1") == _expected_payload
+    with patch(
+        "fabric_cli.utils.fab_cmd_import_utils._build_definition",
+        side_effect=_mock_build,
+    ):
+        assert (
+            get_payload_for_item_type("dummy", spark_job_def, "SparkJobDefinitionV1")
+            == _expected_payload
+        )
 
     # Test EventHouse
     event_house = Item(
@@ -472,9 +511,11 @@ def test_get_item_payloads_success():
     }
 
     # Check that the payload is correct
-    with patch("fabric_cli.utils.fab_cmd_import_utils._build_definition", side_effect=_mock_build):
-        assert get_payload_for_item_type(
-            "dummy", event_house) == _expected_payload
+    with patch(
+        "fabric_cli.utils.fab_cmd_import_utils._build_definition",
+        side_effect=_mock_build,
+    ):
+        assert get_payload_for_item_type("dummy", event_house) == _expected_payload
 
     # Test Report
     report = Item(
@@ -506,9 +547,14 @@ def test_get_item_payloads_success():
         "definition": {"parts": _base_payload["parts"]},
     }
 
-    with patch("fabric_cli.utils.fab_cmd_import_utils._build_definition", side_effect=_mock_build):
-        assert get_payload_for_item_type("dummy",
-                                         smenticModel) == _expected_payload_without_format
+    with patch(
+        "fabric_cli.utils.fab_cmd_import_utils._build_definition",
+        side_effect=_mock_build,
+    ):
+        assert (
+            get_payload_for_item_type("dummy", smenticModel)
+            == _expected_payload_without_format
+        )
 
     _expected_payload_with_format = {
         "type": "SemanticModel",
@@ -520,14 +566,20 @@ def test_get_item_payloads_success():
         },
     }
 
-    with patch("fabric_cli.utils.fab_cmd_import_utils._build_definition", side_effect=_mock_build):
+    with patch(
+        "fabric_cli.utils.fab_cmd_import_utils._build_definition",
+        side_effect=_mock_build,
+    ):
         assert (
             get_payload_for_item_type("dummy", smenticModel, "TMDL")
             == _expected_payload_with_format
         )
 
     # Check that the payload is correct
-    with patch("fabric_cli.utils.fab_cmd_import_utils._build_definition", side_effect=_mock_build):
+    with patch(
+        "fabric_cli.utils.fab_cmd_import_utils._build_definition",
+        side_effect=_mock_build,
+    ):
         assert get_payload_for_item_type("dummy", report) == _expected_payload
 
 
@@ -583,8 +635,7 @@ def _make_item(item_type: str, parent=None) -> Item:
     """Helper to create an Item with minimal boilerplate."""
     if parent is None:
         tenant = Tenant(name="t", id="tid")
-        parent = Workspace(name="ws", id="wsid",
-                           parent=tenant, type="Workspace")
+        parent = Workspace(name="ws", id="wsid", parent=tenant, type="Workspace")
     return Item(name="item", id="iid", parent=parent, item_type=item_type)
 
 
@@ -618,7 +669,10 @@ class TestBuildPayload:
         def _mock_build(path, resolved_format=""):
             return {"parts": {"key": "value"}}
 
-        with patch("fabric_cli.utils.fab_cmd_import_utils._build_definition", side_effect=_mock_build):
+        with patch(
+            "fabric_cli.utils.fab_cmd_import_utils._build_definition",
+            side_effect=_mock_build,
+        ):
             payload = get_payload_for_item_type("dummy", item)
         assert payload["type"] == "Lakehouse"
         assert payload["displayName"] == "item"
@@ -631,7 +685,10 @@ class TestBuildPayload:
         def _mock_build(path, resolved_format=""):
             return {"parts": {"key": "value"}}
 
-        with patch("fabric_cli.utils.fab_cmd_import_utils._build_definition", side_effect=_mock_build):
+        with patch(
+            "fabric_cli.utils.fab_cmd_import_utils._build_definition",
+            side_effect=_mock_build,
+        ):
             payload = get_payload_for_item_type("dummy", item)
         assert payload["definition"] == {"parts": {"key": "value"}}
 
@@ -650,7 +707,10 @@ class TestBuildPayload:
                 result["format"] = resolved_format
             return result
 
-        with patch("fabric_cli.utils.fab_cmd_import_utils._build_definition", side_effect=_mock_build):
+        with patch(
+            "fabric_cli.utils.fab_cmd_import_utils._build_definition",
+            side_effect=_mock_build,
+        ):
             payload = get_payload_for_item_type("dummy", item, "ipynb")
         assert payload["folderId"] == "folder123"
         assert payload["definition"]["format"] == "ipynb"
@@ -669,6 +729,57 @@ class TestBuildPayload:
         item = _make_item("SemanticModel")
         with pytest.raises(FabricCLIError):
             resolve_definition_format(item.item_type, "UnknownFormat")
+
+    def test_payload_agent_items_nested_definition_success(self, tmp_path):
+        """DataAgent and OperationsAgent build default-format definition payloads."""
+        from fabric_cli.utils.fab_item_util import resolve_definition_format
+
+        # DataAgent definition has nested Files/Config/{draft,published} directories
+        da_dir = tmp_path / "da"
+        (da_dir / "Files" / "Config" / "draft").mkdir(parents=True)
+        (da_dir / "Files" / "Config" / "published").mkdir(parents=True)
+        (da_dir / "Files" / "Config" / "draft" / "agent.json").write_text("{}")
+        (da_dir / "Files" / "Config" / "published" / "agent.json").write_text("{}")
+        (da_dir / ".platform").write_text("{}")
+
+        data_agent = _make_item("dataagent")
+        assert data_agent.item_type == ItemType.DATA_AGENT
+        da_fmt = resolve_definition_format(data_agent.item_type, None)
+        assert da_fmt == ""
+        da_payload = get_payload_for_item_type(str(da_dir), data_agent, da_fmt)
+        assert da_payload["type"] == "DataAgent"
+        assert "format" not in da_payload["definition"]
+        da_paths = {p["path"] for p in da_payload["definition"]["parts"]}
+        assert da_paths == {
+            ".platform",
+            "Files/Config/draft/agent.json",
+            "Files/Config/published/agent.json",
+        }
+
+        # OperationsAgent definition has Configurations.json and .platform
+        oa_dir = tmp_path / "oa"
+        oa_dir.mkdir()
+        (oa_dir / "Configurations.json").write_text("{}")
+        (oa_dir / ".platform").write_text("{}")
+
+        ops_agent = _make_item("operationsagent")
+        assert ops_agent.item_type == ItemType.OPERATIONS_AGENT
+        oa_fmt = resolve_definition_format(ops_agent.item_type, None)
+        assert oa_fmt == ""
+        oa_payload = get_payload_for_item_type(str(oa_dir), ops_agent, oa_fmt)
+        assert oa_payload["type"] == "OperationsAgent"
+        assert "format" not in oa_payload["definition"]
+        oa_paths = {p["path"] for p in oa_payload["definition"]["parts"]}
+        assert oa_paths == {".platform", "Configurations.json"}
+
+    def test_agent_items_invalid_format_raises_error_failure(self):
+        """DataAgent and OperationsAgent reject explicit --format arguments."""
+        from fabric_cli.utils.fab_item_util import resolve_definition_format
+
+        for item_type in (ItemType.DATA_AGENT, ItemType.OPERATIONS_AGENT):
+            with pytest.raises(FabricCLIError) as exc_info:
+                resolve_definition_format(item_type, ".json")
+            assert exc_info.value.status_code == fab_constant.ERROR_INVALID_INPUT
 
 
 def test_create_folder_success():

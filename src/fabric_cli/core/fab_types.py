@@ -259,6 +259,7 @@ class ItemType(_BaseItemType):
     COSMOS_DB_DATABASE = "CosmosDBDatabase"
     DASHBOARD = "Dashboard"
     DATAMART = "Datamart"
+    DATA_AGENT = "DataAgent"
     DATA_BUILD_TOOL_JOB = "DataBuildToolJob"
     DATA_PIPELINE = "DataPipeline"
     DIGITAL_TWIN_BUILDER = "DigitalTwinBuilder"
@@ -279,6 +280,7 @@ class ItemType(_BaseItemType):
     ML_MODEL = "MLModel"
     NOTEBOOK = "Notebook"
     ONTOLOGY = "Ontology"
+    OPERATIONS_AGENT = "OperationsAgent"
     ORG_APP = "OrgApp"
     ORG_APP_AUDIENCE = "OrgAppAudience"
     PAGINATED_REPORT = "PaginatedReport"
@@ -510,6 +512,7 @@ format_mapping = {
     ItemType.APP_BACKEND: "appBackends",
     ItemType.COSMOS_DB_DATABASE: "cosmosDbDatabases",
     ItemType.DASHBOARD: "dashboards",
+    ItemType.DATA_AGENT: "dataAgents",
     ItemType.DATA_BUILD_TOOL_JOB: "dataBuildToolJobs",
     ItemType.DATA_PIPELINE: "dataPipelines",
     ItemType.DATAMART: "datamarts",
@@ -531,6 +534,7 @@ format_mapping = {
     ItemType.MIRRORED_DATABASE: "mirroredDatabases",
     ItemType.NOTEBOOK: "notebooks",
     ItemType.ONTOLOGY: "ontologies",
+    ItemType.OPERATIONS_AGENT: "operationsAgents",
     ItemType.ORG_APP: "orgApps",
     ItemType.ORG_APP_AUDIENCE: "orgAppAudiences",
     ItemType.PAGINATED_REPORT: "paginatedReports",
@@ -569,6 +573,7 @@ uri_mapping = {
     ItemType.COSMOS_DB_DATABASE: "cosmosdbdatabases",
     ItemType.DASHBOARD: "dashboards",
     ItemType.DATAMART: "datamarts",
+    ItemType.DATA_AGENT: "aiskills",
     ItemType.DATA_BUILD_TOOL_JOB: "dbtitems",
     ItemType.DATA_PIPELINE: "pipelines",
     ItemType.DIGITAL_TWIN_BUILDER: "digital-twin-builder",
@@ -588,6 +593,7 @@ uri_mapping = {
     ItemType.ML_MODEL: "mlmodels",
     ItemType.NOTEBOOK: "synapsenotebooks",
     ItemType.ONTOLOGY: "ontologies",
+    ItemType.OPERATIONS_AGENT: "operationsagents",
     ItemType.ORG_APP: "orgapps",
     ItemType.ORG_APP_AUDIENCE: "orgappaudiences",
     ItemType.PAGINATED_REPORT: "rdlreports",
@@ -645,4 +651,6 @@ definition_format_mapping = {
     ItemType.PLAN: {"default": ""},
     ItemType.DATA_BUILD_TOOL_JOB: {"default": ""},
     ItemType.WAREHOUSE_SNAPSHOT: {"default": ""},
+    ItemType.DATA_AGENT: {"default": ""},
+    ItemType.OPERATIONS_AGENT: {"default": ""},
 }

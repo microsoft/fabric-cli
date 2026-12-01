@@ -122,3 +122,74 @@ def test_get_item_with_definition(monkeypatch):
 
     item = item_utils.get_item_with_definition(export_item, _args)
     assert item == {"item_exported": "item"}
+
+
+@pytest.mark.parametrize(
+    ("item_type_str", "expected_api_uri", "expected_portal_uri"),
+    [
+        ("DataAgent", "dataAgents", "aiskills"),
+        ("OperationsAgent", "operationsAgents", "operationsagents"),
+    ],
+)
+def test_agent_items_api_and_portal_routing_success(
+    monkeypatch,
+    item_type_str: str,
+    expected_api_uri: str,
+    expected_portal_uri: str,
+) -> None:
+    from fabric_cli.commands.fs import fab_fs_open
+    from fabric_cli.core.fab_auth import FabAuth
+
+    tenant = Tenant(name="tenant_name", id="0000")
+    workspace = Workspace(
+        name="workspace_name", id="workspace_id", parent=tenant, type="Workspace"
+    )
+    agent_item = Item(
+        name="agent_name",
+        id="agent_id",
+        parent=workspace,
+        item_type=item_type_str,
+    )
+
+    # Verify get_item_with_definition routes through definition export and sets item_uri
+    captured_uris: list[str] = []
+
+    def mock_export_item(
+        item: Item, args: Namespace, **kwargs: object
+    ) -> dict[str, str]:
+        captured_uris.append(args.item_uri)
+        return {"id": item.id}
+
+    monkeypatch.setattr(_export_item, "export_single_item", mock_export_item)
+    export_args = Namespace()
+    result = item_utils.get_item_with_definition(agent_item, export_args)
+    assert result == {"id": "agent_id"}
+    assert captured_uris == [expected_api_uri]
+
+    # Verify open command constructs expected Fabric portal URL
+    opened_urls: list[str] = []
+    monkeypatch.setattr(FabAuth(), "_get_auth_property", lambda _prop: "user")
+    monkeypatch.setattr(FabAuth(), "get_token_claims", lambda _scope, _claims: {})
+    monkeypatch.setattr("webbrowser.open_new", opened_urls.append)
+
+    open_args = Namespace(output_format="text")
+    fab_fs_open.exec_command(open_args, agent_item)
+    assert opened_urls == [
+        f"{fab_constant.WEB_URI}/workspace_id/{expected_portal_uri}/agent_id/"
+        f"?experience={fab_constant.FAB_DEFAULT_OPEN_EXPERIENCE_FABRIC}"
+    ]
+
+
+def test_find_build_search_payload_agent_types_success() -> None:
+    from fabric_cli.commands.find import fab_find
+
+    args = Namespace(
+        search_text="agent",
+        params=["type=[dataagent,operationsagent]"],
+    )
+    payload = fab_find._build_search_payload(args, is_interactive=False)
+    assert payload == {
+        "search": "agent",
+        "pageSize": 1000,
+        "filter": "(Type eq 'DataAgent' or Type eq 'OperationsAgent')",
+    }

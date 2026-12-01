@@ -55,6 +55,8 @@ Item types are the primary content resources within Fabric workspaces. Each type
 | `.OrgAppAudience`      | Organizational app audiences       |
 | `.Plan`                | Fabric plans                       |
 | `.WarehouseSnapshot`   | Point-in-time warehouse snapshots  |
+| `.DataAgent`           | Data agents                        |
+| `.OperationsAgent`     | Operations agents                  |
 
 ---
 
