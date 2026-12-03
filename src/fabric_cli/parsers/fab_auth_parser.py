@@ -33,7 +33,7 @@ def register_parser(subparsers: _SubParsersAction) -> None:
         "# command_line mode using Azure CLI auth",
         "$ fab auth login --azure-cli\n",
         "# command_line mode using a fixed browser callback port",
-        "$ BROWSER=echo fab auth login --redirect-port 8400\n",
+        "$ fab auth login --redirect-port 8400\n",
         "# command_line mode using service principal auth",
         "$ fab auth login -u <client_id> -p <client_secret> --tenant <tenant_id>\n",
         "# command_line mode using system assigned managed identity auth",
