@@ -2,12 +2,15 @@
 # Licensed under the MIT License.
 
 import datetime
+import errno
 import json
 import os
 import stat
 import tempfile
 import uuid
-from unittest.mock import MagicMock, patch
+from pathlib import Path
+from typing import Any
+from unittest.mock import ANY, MagicMock, patch
 
 import jwt
 import pytest
@@ -25,11 +28,18 @@ from fabric_cli.errors import ErrorMessages
 
 
 @pytest.fixture(autouse=True)
-def temp_dir_fixture(monkeypatch, tmp_path):
+def temp_dir_fixture(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> str:
     """Create a temporary directory and configure FabAuth to use it"""
     monkeypatch.setattr(
         "fabric_cli.core.fab_state_config.config_location", lambda: str(tmp_path)
     )
+    monkeypatch.setattr(
+        "fabric_cli.core.fab_state_config.config_file",
+        str(tmp_path / "config.json"),
+    )
+    auth = FabAuth()
+    monkeypatch.setattr(auth, "auth_file", str(tmp_path / "auth.json"))
+    monkeypatch.setattr(auth, "cache_file", str(tmp_path / "cache.bin"))
     return str(tmp_path)
 
 
@@ -450,6 +460,164 @@ def test_get_access_token_user_interactive_success():
         token = auth.get_access_token([con.SCOPE_FABRIC_DEFAULT])
         assert token == expected_token
         set_tenant_spy.assert_called_with(expected_tenant)
+
+
+def test_get_access_token_user_interactive_uses_redirect_port_success(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    auth = FabAuth()
+    monkeypatch.setattr(auth, "_auth_info", {con.IDENTITY_TYPE: "user"})
+
+    with patch.object(auth, "app", wraps=auth.app) as mock_app:
+        mock_app.acquire_token_silent.return_value = None
+        mock_app.acquire_token_interactive.return_value = {
+            "access_token": "interactive_token"
+        }
+
+        token = auth.get_access_token(con.SCOPE_FABRIC_DEFAULT, redirect_port=4242)
+
+    assert token == "interactive_token"
+    mock_app.acquire_token_interactive.assert_called_once_with(
+        scopes=con.SCOPE_FABRIC_DEFAULT,
+        prompt="select_account",
+        parent_window_handle=ANY,
+        port=4242,
+    )
+
+
+@pytest.mark.parametrize("error_number", [errno.EADDRINUSE, errno.EACCES])
+def test_get_access_token_redirect_port_unavailable_failure(
+    monkeypatch: pytest.MonkeyPatch, error_number: int
+) -> None:
+    auth = FabAuth()
+    monkeypatch.setattr(auth, "_auth_info", {con.IDENTITY_TYPE: "user"})
+
+    with patch.object(auth, "app", wraps=auth.app) as mock_app:
+        mock_app.acquire_token_silent.return_value = None
+        mock_app.acquire_token_interactive.side_effect = OSError(
+            error_number, "Unable to bind callback port"
+        )
+
+        with pytest.raises(FabricCLIError) as ex:
+            auth.get_access_token(con.SCOPE_FABRIC_DEFAULT, redirect_port=4242)
+
+    assert ex.value.status_code == con.ERROR_AUTHENTICATION_FAILED
+    assert ex.value.message == ErrorMessages.Auth.redirect_port_unavailable(4242)
+
+
+def test_get_access_token_wrapped_redirect_port_error_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    auth = FabAuth()
+    monkeypatch.setattr(auth, "_auth_info", {con.IDENTITY_TYPE: "user"})
+
+    def raise_wrapped_permission_error(**kwargs: Any) -> None:
+        try:
+            raise PermissionError(errno.EACCES, "Permission denied")
+        except PermissionError:
+            raise ValueError("Unable to listen on port 4242")
+
+    with patch.object(auth, "app", wraps=auth.app) as mock_app:
+        mock_app.acquire_token_silent.return_value = None
+        mock_app.acquire_token_interactive.side_effect = raise_wrapped_permission_error
+
+        with pytest.raises(FabricCLIError) as ex:
+            auth.get_access_token(con.SCOPE_FABRIC_DEFAULT, redirect_port=4242)
+
+    assert ex.value.status_code == con.ERROR_AUTHENTICATION_FAILED
+    assert ex.value.message == ErrorMessages.Auth.redirect_port_unavailable(4242)
+
+
+@pytest.mark.parametrize(
+    "error",
+    [ValueError("Other failure"), OSError(errno.ECONNREFUSED, "Other failure")],
+)
+def test_get_access_token_unrelated_error_is_not_wrapped_failure(
+    monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    auth = FabAuth()
+    monkeypatch.setattr(auth, "_auth_info", {con.IDENTITY_TYPE: "user"})
+
+    with patch.object(auth, "app", wraps=auth.app) as mock_app:
+        mock_app.acquire_token_silent.return_value = None
+        mock_app.acquire_token_interactive.side_effect = error
+
+        with pytest.raises(type(error), match="Other failure"):
+            auth.get_access_token(con.SCOPE_FABRIC_DEFAULT, redirect_port=4242)
+
+
+def test_redirect_port_is_ignored_on_silent_cache_hit_success(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    auth = FabAuth()
+    monkeypatch.setattr(auth, "_auth_info", {con.IDENTITY_TYPE: "user"})
+
+    with patch.object(auth, "app", wraps=auth.app) as mock_app:
+        mock_app.acquire_token_silent.return_value = {"access_token": "cached_token"}
+
+        token = auth.get_access_token(con.SCOPE_FABRIC_DEFAULT, redirect_port=4242)
+
+    assert token == "cached_token"
+    mock_app.acquire_token_interactive.assert_not_called()
+
+
+def test_repeated_interactive_logins_use_each_redirect_port_success(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    auth = FabAuth()
+    monkeypatch.setattr(auth, "_auth_info", {con.IDENTITY_TYPE: "user"})
+
+    with patch.object(auth, "app", wraps=auth.app) as mock_app:
+        mock_app.acquire_token_silent.return_value = None
+        mock_app.acquire_token_interactive.return_value = {
+            "access_token": "interactive_token"
+        }
+
+        auth.get_access_token(con.SCOPE_FABRIC_DEFAULT, redirect_port=4242)
+        auth.get_access_token(con.SCOPE_FABRIC_DEFAULT, redirect_port=4343)
+
+    assert [
+        call.kwargs["port"]
+        for call in mock_app.acquire_token_interactive.call_args_list
+    ] == [4242, 4343]
+
+
+def test_bind_error_without_redirect_port_is_not_wrapped_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    auth = FabAuth()
+    monkeypatch.setattr(auth, "_auth_info", {con.IDENTITY_TYPE: "user"})
+    bind_error = OSError(errno.EADDRINUSE, "Address already in use")
+
+    with patch.object(auth, "app", wraps=auth.app) as mock_app:
+        mock_app.acquire_token_silent.return_value = None
+        mock_app.acquire_token_interactive.side_effect = bind_error
+
+        with pytest.raises(OSError) as ex:
+            auth.get_access_token(con.SCOPE_FABRIC_DEFAULT)
+
+    assert ex.value is bind_error
+
+
+def test_token_apis_preserve_positional_interactive_renew_success(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    auth = FabAuth()
+    monkeypatch.setattr(auth, "_auth_info", {con.IDENTITY_TYPE: "user"})
+
+    with patch.object(
+        auth, "acquire_token", return_value={"access_token": "cached_token"}
+    ) as acquire_token:
+        token = auth.get_access_token(con.SCOPE_FABRIC_DEFAULT, False)
+
+    assert token == "cached_token"
+    acquire_token.assert_called_once_with(con.SCOPE_FABRIC_DEFAULT, False, None)
+
+    with patch.object(auth, "app", wraps=auth.app) as mock_app:
+        mock_app.acquire_token_silent.return_value = None
+        with pytest.raises(FabricCLIError):
+            auth.acquire_token(con.SCOPE_FABRIC_DEFAULT, False)
+        mock_app.acquire_token_interactive.assert_not_called()
 
 
 def test_validate_jwt_token_success():
@@ -1694,6 +1862,141 @@ def test_set_access_mode_with_tenant(monkeypatch):
     auth.set_access_mode("user", tenant_id=tenant_id)
     assert auth.get_identity_type() == "user"
     assert auth.get_tenant_id() == tenant_id
+
+
+def test_set_access_mode_disables_broker_for_existing_app_success(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    auth = FabAuth()
+    existing_app = object()
+    monkeypatch.setattr(
+        auth,
+        "_auth_info",
+        {con.IDENTITY_TYPE: "user", con.FAB_TENANT_ID: "tenant"},
+    )
+    monkeypatch.setattr(auth, "app", existing_app)
+    monkeypatch.setattr(auth, "_enable_broker", True)
+
+    auth.set_access_mode("user", tenant_id="tenant", enable_broker=False)
+
+    assert auth._enable_broker is False
+    assert auth.app is None
+    assert auth.get_tenant_id() == "tenant"
+
+
+def test_set_access_mode_applies_broker_setting_after_tenant_switch_success(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    auth = FabAuth()
+    monkeypatch.setattr(
+        auth,
+        "_auth_info",
+        {con.IDENTITY_TYPE: "user", con.FAB_TENANT_ID: "old-tenant"},
+    )
+    monkeypatch.setattr(auth, "app", object())
+    monkeypatch.setattr(auth, "_enable_broker", True)
+
+    auth.set_access_mode("user", tenant_id="new-tenant", enable_broker=False)
+
+    assert auth._enable_broker is False
+    assert auth.app is None
+    assert auth.get_tenant_id() == "new-tenant"
+
+
+def test_set_access_mode_restores_broker_for_ordinary_login_success(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    auth = FabAuth()
+    monkeypatch.setattr(auth, "_auth_info", {con.IDENTITY_TYPE: "user"})
+    monkeypatch.setattr(auth, "app", object())
+    monkeypatch.setattr(auth, "_enable_broker", False)
+
+    auth.set_access_mode("user")
+
+    assert auth._enable_broker is True
+    assert auth.app is None
+
+
+def test_broker_reset_does_not_modify_persisted_auth_state_success(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    auth = FabAuth()
+    auth_info = {con.IDENTITY_TYPE: "user", con.FAB_TENANT_ID: "tenant"}
+    monkeypatch.setattr(auth, "_auth_info", auth_info.copy())
+    monkeypatch.setattr(auth, "app", object())
+    monkeypatch.setattr(auth, "_enable_broker", True)
+    with open(auth.cache_file, "w", encoding="utf-8") as cache_file:
+        cache_file.write("cached tokens")
+
+    with patch.object(auth, "_save_auth") as save_auth:
+        auth._set_broker_enabled(False)
+        auth._set_broker_enabled(True)
+
+    assert auth._auth_info == auth_info
+    assert os.path.exists(auth.cache_file)
+    assert auth.app is None
+    save_auth.assert_not_called()
+
+
+def test_broker_restores_when_access_mode_persistence_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    auth = FabAuth()
+    auth_info = {con.IDENTITY_TYPE: "user", con.FAB_TENANT_ID: "tenant"}
+    persistence_error = OSError("Unable to save auth state")
+    monkeypatch.setattr(auth, "_auth_info", auth_info.copy())
+    monkeypatch.setattr(auth, "app", object())
+    monkeypatch.setattr(auth, "_enable_broker", True)
+
+    with (
+        patch.object(auth, "_set_auth_property", side_effect=persistence_error),
+        pytest.raises(OSError) as ex,
+    ):
+        try:
+            auth.set_access_mode("user", "tenant", enable_broker=False)
+        finally:
+            auth._set_broker_enabled(True)
+
+    assert ex.value is persistence_error
+    assert auth._enable_broker is True
+    assert auth._auth_info == auth_info
+
+
+def test_logout_restores_broker_default_success(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    auth = FabAuth()
+    monkeypatch.setattr(auth, "_auth_info", {con.IDENTITY_TYPE: "user"})
+    monkeypatch.setattr(auth, "_enable_broker", False)
+
+    auth.logout()
+
+    assert auth._enable_broker is True
+
+
+def test_get_app_applies_disabled_broker_setting_success(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    auth = FabAuth()
+    monkeypatch.setattr(auth, "_auth_info", {con.IDENTITY_TYPE: "user"})
+    monkeypatch.setattr(auth, "app", None)
+    monkeypatch.setattr(auth, "_enable_broker", False)
+
+    with (
+        patch.object(auth, "_get_persistence") as get_persistence,
+        patch.object(auth, "_set_auth_properties"),
+        patch("fabric_cli.core.fab_auth.msal.PublicClientApplication") as app_class,
+    ):
+        auth._get_app()
+
+    app_class.assert_called_once_with(
+        client_id=con.AUTH_DEFAULT_CLIENT_ID,
+        authority=auth._get_authority_url(),
+        token_cache=auth.cache,
+        enable_broker_on_windows=False,
+        enable_broker_on_mac=False,
+    )
+    get_persistence.assert_called_once_with()
 
 
 def test_validate_environment_vars_managed_identity_with_secret(monkeypatch):

@@ -32,6 +32,8 @@ def register_parser(subparsers: _SubParsersAction) -> None:
         "$ fab auth login\n",
         "# command_line mode using Azure CLI auth",
         "$ fab auth login --azure-cli\n",
+        "# command_line mode using a fixed browser callback port",
+        "$ fab auth login --redirect-port 8400\n",
         "# command_line mode using service principal auth",
         "$ fab auth login -u <client_id> -p <client_secret> --tenant <tenant_id>\n",
         "# command_line mode using system assigned managed identity auth",
@@ -92,6 +94,13 @@ def register_parser(subparsers: _SubParsersAction) -> None:
         action="store_true",
         dest="azure_cli",
         help="Azure CLI authentication, must have an existing 'az login' session. Optional, only for Azure CLI auth",
+    )
+    login_parser.add_argument(
+        "--redirect-port",
+        type=int,
+        metavar="",
+        required=False,
+        help="Port for the local callback server used when interactive browser authentication is required. Optional. Valid values are 1-65535. Disables platform authentication brokers for the login attempt and cannot be combined with non-user authentication options",
     )
 
     login_parser.usage = f"{utils_error_parser.get_usage_prog(login_parser)}"
