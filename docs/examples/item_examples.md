@@ -253,6 +253,7 @@ fab set ws1.Workspace/rep1.Report -q definition.parts[0].payload.datasetReferenc
 - `.Eventhouse`, `.Eventstream`
 - `.MirroredDatabase`, `.Reflex`
 - `.DigitalTwinBuilder`, `.DigitalTwinBuilderFlow`, `.Map`, `.MountedDataFactory`, `.CopyJob`, `.VariableLibrary`
+- `.DeploymentPlan`
 - `.DataAgent`, `.OperationsAgent`
 
 
@@ -331,6 +332,7 @@ fab export ws1.Workspace/nb1.Notebook -o /tmp
 - `.Reflex`, `.DigitalTwinBuilder`, `.DigitalTwinBuilderFlow`, `.Map`, `.MountedDataFactory`, `.CopyJob`, `.VariableLibrary`
 - `.GraphModel`, `.Ontology`
 - `.AnomalyDetector`, `.DataBuildToolJob`, `.EventSchemaSet`, `.OrgApp`, `.OrgAppAudience`, `.Plan`
+- `.DeploymentPlan`
 - `.DataAgent`, `.OperationsAgent`
 
 
