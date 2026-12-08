@@ -107,6 +107,41 @@ def test_create_item_success():
     assert e.value.status_code == fab_constant.ERROR_UNSUPPORTED_COMMAND
 
 
+@pytest.mark.parametrize(
+    "command",
+    [
+        Command.FS_MKDIR,
+        Command.FS_GET,
+        Command.FS_SET,
+        Command.FS_RM,
+        Command.FS_IMPORT,
+        Command.FS_EXPORT,
+        Command.FS_START,
+        Command.FS_STOP,
+    ],
+)
+def test_monitoring_command_support(command: Command) -> None:
+    workspace = Workspace("ws", "ws-id", Tenant("tenant", "tenant-id"), "Workspace")
+    item = Item("monitor", None, workspace, "monitoring")
+
+    assert item.path == "/ws.Workspace/monitor.Monitoring"
+    assert item.check_command_support(command)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [Command.FS_CP, Command.FS_MV, Command.FS_BULKEXPORT, Command.FS_OPEN],
+)
+def test_monitoring_unsupported_commands(command: Command) -> None:
+    workspace = Workspace("ws", "ws-id", Tenant("tenant", "tenant-id"), "Workspace")
+    item = Item("monitor", "item-id", workspace, "Monitoring")
+
+    with pytest.raises(FabricCLIError) as error:
+        item.check_command_support(command)
+
+    assert error.value.status_code == fab_constant.ERROR_UNSUPPORTED_COMMAND
+
+
 def test_create_invalid_item_failure():
     tenant = Tenant(name="tenant_name", id="0000")
     workspace = Workspace(

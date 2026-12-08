@@ -21,6 +21,7 @@ from fabric_cli.core import fab_constant
 from fabric_cli.core import fab_handle_context as handle_context
 from fabric_cli.core.fab_auth import FabAuth
 from fabric_cli.core.fab_exceptions import FabricCLIError
+from fabric_cli.core.hiearchy.fab_hiearchy import Item, Tenant, Workspace
 from fabric_cli.core.fab_types import (
     ItemType,
     VICMap,
@@ -1254,6 +1255,23 @@ def delete_cassette_if_record_mode_all(vcr_instance, cassette_name):
 
 
 # region mock fixtures
+@pytest.fixture
+def monitoring_item() -> Item:
+    """Provide a Monitoring item for HTTP-mocked command tests without live setup."""
+    workspace = Workspace(
+        "ws",
+        "11111111-1111-1111-1111-111111111111",
+        Tenant("tenant", "00000000-0000-0000-0000-000000000000"),
+        "Workspace",
+    )
+    return Item(
+        "monitor",
+        "22222222-2222-2222-2222-222222222222",
+        workspace,
+        "Monitoring",
+    )
+
+
 @pytest.fixture(autouse=True)
 def setup_default_format(mock_fab_set_state_config):
     mock_fab_set_state_config(fab_constant.FAB_OUTPUT_FORMAT, "text")
