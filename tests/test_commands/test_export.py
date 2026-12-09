@@ -1,6 +1,7 @@
 # Copyright (c) Microsoft Corporation.
 # Licensed under the MIT License.
 
+import json
 import platform
 from unittest.mock import ANY, patch
 
@@ -213,12 +214,24 @@ class TestExport:
 
         platform_file = export_path / ".platform"
         assert platform_file.is_file(), "Expected .platform file at root"
+        platform_json = json.loads(platform_file.read_text(encoding="utf-8"))
+        assert platform_json["metadata"] == {
+            "type": "DataAgent",
+            "displayName": item.display_name,
+        }
 
         data_agent_config = export_path / "Files" / "Config" / "data_agent.json"
         assert data_agent_config.is_file(), "Expected Files/Config/data_agent.json"
+        assert json.loads(data_agent_config.read_text(encoding="utf-8")) == {
+            "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/dataAgent/definition/dataAgent/2.1.0/schema.json"
+        }
 
         stage_config = export_path / "Files" / "Config" / "draft" / "stage_config.json"
         assert stage_config.is_file(), "Expected Files/Config/draft/stage_config.json"
+        assert json.loads(stage_config.read_text(encoding="utf-8")) == {
+            "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/dataAgent/definition/stageConfiguration/1.0.0/schema.json",
+            "aiInstructions": None,
+        }
 
         mock_print_done.assert_called_once()
         mock_print_warning.assert_called_once()

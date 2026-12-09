@@ -11,8 +11,6 @@ import pytest
 
 from fabric_cli.core.fab_exceptions import FabricCLIError
 from fabric_cli.core.hiearchy.fab_hiearchy import Item, Tenant, Workspace
-from fabric_cli.utils import fab_cmd_export_utils as utils_export
-from fabric_cli.utils import fab_storage
 from fabric_cli.utils.fab_cmd_bulk_export_utils import (
     create_bulk_export_payload,
     export_definition_parts_to_storage,
@@ -379,36 +377,41 @@ class TestBulkExportAgentItems:
         home_env = "USERPROFILE" if platform.system() == "Windows" else "HOME"
         monkeypatch.setenv(home_env, str(home_dir))
 
-        export_path = fab_storage.get_export_path("~/agent_exports")
-        export_path["path"] = f"{export_path['path']}/da1.DataAgent"
-        decoded = utils_export.decode_payload(
-            {
-                "definition": {
-                    "parts": [
-                        {
-                            "path": ".platform",
-                            "payload": _b64_json({"metadata": {"type": "DataAgent"}}),
-                        },
-                        {
-                            "path": "Files/Config/data_agent.json",
-                            "payload": _b64_json({"$schema": "dataAgent/2.1.0"}),
-                        },
-                        {
-                            "path": "Files/Config/draft/stage_config.json",
-                            "payload": _b64_json({"aiInstructions": None}),
-                        },
-                    ]
-                }
-            }
+        args = Namespace(
+            output="~/agent_exports",
+            from_path="ws1.Workspace",
         )
+        response = {
+            "definitionParts": [
+                {
+                    "path": "/da1.DataAgent/.platform",
+                    "payload": _b64_json({"metadata": {"type": "DataAgent"}}),
+                },
+                {
+                    "path": "/da1.DataAgent/Files/Config/data_agent.json",
+                    "payload": _b64_json({"$schema": "dataAgent/2.1.0"}),
+                },
+                {
+                    "path": "/da1.DataAgent/Files/Config/draft/stage_config.json",
+                    "payload": _b64_json({"aiInstructions": None}),
+                },
+            ]
+        }
 
-        with patch("fabric_cli.utils.fab_storage.fab_ui.print_grey"):
-            utils_export.export_json_parts(
-                Namespace(), decoded["definition"], export_path
-            )
+        with (
+            patch("fabric_cli.utils.fab_cmd_bulk_export_utils.fab_ui.print_grey"),
+            patch("fabric_cli.utils.fab_storage.fab_ui.print_grey"),
+        ):
+            export_definition_parts_to_storage(args, "ws1.Workspace", response)
 
-        assert (output_dir / ".platform").is_file()
-        assert (output_dir / "Files" / "Config" / "data_agent.json").is_file()
-        assert (
-            output_dir / "Files" / "Config" / "draft" / "stage_config.json"
-        ).is_file()
+        assert json.loads((output_dir / ".platform").read_text()) == {
+            "metadata": {"type": "DataAgent"}
+        }
+        assert json.loads(
+            (output_dir / "Files" / "Config" / "data_agent.json").read_text()
+        ) == {"$schema": "dataAgent/2.1.0"}
+        assert json.loads(
+            (
+                output_dir / "Files" / "Config" / "draft" / "stage_config.json"
+            ).read_text()
+        ) == {"aiInstructions": None}

@@ -209,16 +209,84 @@ def test_deployment_plan_invalid_definition_format_failure() -> None:
 
 
 @pytest.mark.parametrize(
-    ("item_type_str", "expected_api_uri", "expected_portal_uri"),
+    ("item_type_str", "expected_api_uri"),
     [
-        ("DataAgent", "dataAgents", "aiskills"),
-        ("OperationsAgent", "operationsAgents", "operationsagents"),
+        ("DataAgent", "dataAgents"),
+        ("OperationsAgent", "operationsAgents"),
     ],
 )
-def test_agent_items_api_and_portal_routing_success(
+def test_agent_items_get_item_with_definition_routing_success(
     monkeypatch,
     item_type_str: str,
     expected_api_uri: str,
+) -> None:
+    tenant = Tenant(name="tenant_name", id="0000")
+    workspace = Workspace(
+        name="workspace_name", id="workspace_id", parent=tenant, type="Workspace"
+    )
+    agent_item = Item(
+        name="agent_name",
+        id="agent_id",
+        parent=workspace,
+        item_type=item_type_str,
+    )
+
+    recorded_requests: list[tuple[str, str]] = []
+    encoded_platform = base64.b64encode(
+        json.dumps({"metadata": {"type": item_type_str}}).encode("utf-8")
+    ).decode("utf-8")
+
+    def mock_do_request(req_args: Namespace) -> Namespace:
+        recorded_requests.append((req_args.method, req_args.uri))
+        if req_args.method == "get":
+            return Namespace(
+                text=json.dumps({"id": agent_item.id, "type": item_type_str})
+            )
+        return Namespace(
+            text=json.dumps(
+                {
+                    "definition": {
+                        "parts": [
+                            {
+                                "path": ".platform",
+                                "payload": encoded_platform,
+                                "payloadType": "InlineBase64",
+                            }
+                        ]
+                    }
+                }
+            )
+        )
+
+    monkeypatch.setattr(item_api.fabric_api, "do_request", mock_do_request)
+    export_args = Namespace()
+    result = item_utils.get_item_with_definition(agent_item, export_args)
+
+    assert recorded_requests == [
+        ("get", f"workspaces/workspace_id/{expected_api_uri}/agent_id"),
+        ("post", "workspaces/workspace_id/items/agent_id/getDefinition"),
+    ]
+    assert result["id"] == "agent_id"
+    assert result["type"] == item_type_str
+    assert result["definition"]["parts"] == [
+        {
+            "path": ".platform",
+            "payload": {"metadata": {"type": item_type_str}},
+            "payloadType": "DecodeBase64",
+        }
+    ]
+
+
+@pytest.mark.parametrize(
+    ("item_type_str", "expected_portal_uri"),
+    [
+        ("DataAgent", "aiskills"),
+        ("OperationsAgent", "operationsagents"),
+    ],
+)
+def test_agent_items_portal_open_routing_success(
+    monkeypatch,
+    item_type_str: str,
     expected_portal_uri: str,
 ) -> None:
     from fabric_cli.commands.fs import fab_fs_open
@@ -235,22 +303,6 @@ def test_agent_items_api_and_portal_routing_success(
         item_type=item_type_str,
     )
 
-    # Verify get_item_with_definition routes through definition export and sets item_uri
-    captured_uris: list[str] = []
-
-    def mock_export_item(
-        item: Item, args: Namespace, **kwargs: object
-    ) -> dict[str, str]:
-        captured_uris.append(args.item_uri)
-        return {"id": item.id}
-
-    monkeypatch.setattr(_export_item, "export_single_item", mock_export_item)
-    export_args = Namespace()
-    result = item_utils.get_item_with_definition(agent_item, export_args)
-    assert result == {"id": "agent_id"}
-    assert captured_uris == [expected_api_uri]
-
-    # Verify open command constructs expected Fabric portal URL
     opened_urls: list[str] = []
     monkeypatch.setattr(FabAuth(), "_get_auth_property", lambda _prop: "user")
     monkeypatch.setattr(FabAuth(), "get_token_claims", lambda _scope, _claims: {})
