@@ -206,3 +206,126 @@ def test_deployment_plan_invalid_definition_format_failure() -> None:
 
     assert error.value.status_code == fab_constant.ERROR_INVALID_INPUT
     assert "DeploymentPlanFormat" in str(error.value)
+
+
+@pytest.mark.parametrize(
+    ("item_type_str", "expected_api_uri"),
+    [
+        ("DataAgent", "dataAgents"),
+        ("OperationsAgent", "operationsAgents"),
+    ],
+)
+def test_agent_items_get_item_with_definition_routing_success(
+    monkeypatch,
+    item_type_str: str,
+    expected_api_uri: str,
+) -> None:
+    tenant = Tenant(name="tenant_name", id="0000")
+    workspace = Workspace(
+        name="workspace_name", id="workspace_id", parent=tenant, type="Workspace"
+    )
+    agent_item = Item(
+        name="agent_name",
+        id="agent_id",
+        parent=workspace,
+        item_type=item_type_str,
+    )
+
+    recorded_requests: list[tuple[str, str]] = []
+    encoded_platform = base64.b64encode(
+        json.dumps({"metadata": {"type": item_type_str}}).encode("utf-8")
+    ).decode("utf-8")
+
+    def mock_do_request(req_args: Namespace) -> Namespace:
+        recorded_requests.append((req_args.method, req_args.uri))
+        if req_args.method == "get":
+            return Namespace(
+                text=json.dumps({"id": agent_item.id, "type": item_type_str})
+            )
+        return Namespace(
+            text=json.dumps(
+                {
+                    "definition": {
+                        "parts": [
+                            {
+                                "path": ".platform",
+                                "payload": encoded_platform,
+                                "payloadType": "InlineBase64",
+                            }
+                        ]
+                    }
+                }
+            )
+        )
+
+    monkeypatch.setattr(item_api.fabric_api, "do_request", mock_do_request)
+    export_args = Namespace()
+    result = item_utils.get_item_with_definition(agent_item, export_args)
+
+    assert recorded_requests == [
+        ("get", f"workspaces/workspace_id/{expected_api_uri}/agent_id"),
+        ("post", "workspaces/workspace_id/items/agent_id/getDefinition"),
+    ]
+    assert result["id"] == "agent_id"
+    assert result["type"] == item_type_str
+    assert result["definition"]["parts"] == [
+        {
+            "path": ".platform",
+            "payload": {"metadata": {"type": item_type_str}},
+            "payloadType": "DecodeBase64",
+        }
+    ]
+
+
+@pytest.mark.parametrize(
+    ("item_type_str", "expected_portal_uri"),
+    [
+        ("DataAgent", "aiskills"),
+        ("OperationsAgent", "operationsagents"),
+    ],
+)
+def test_agent_items_portal_open_routing_success(
+    monkeypatch,
+    item_type_str: str,
+    expected_portal_uri: str,
+) -> None:
+    from fabric_cli.commands.fs import fab_fs_open
+    from fabric_cli.core.fab_auth import FabAuth
+
+    tenant = Tenant(name="tenant_name", id="0000")
+    workspace = Workspace(
+        name="workspace_name", id="workspace_id", parent=tenant, type="Workspace"
+    )
+    agent_item = Item(
+        name="agent_name",
+        id="agent_id",
+        parent=workspace,
+        item_type=item_type_str,
+    )
+
+    opened_urls: list[str] = []
+    monkeypatch.setattr(FabAuth(), "_get_auth_property", lambda _prop: "user")
+    monkeypatch.setattr(FabAuth(), "get_token_claims", lambda _scope, _claims: {})
+    monkeypatch.setattr("webbrowser.open_new", opened_urls.append)
+
+    open_args = Namespace(output_format="text")
+    fab_fs_open.exec_command(open_args, agent_item)
+    assert opened_urls == [
+        f"{fab_constant.WEB_URI}/workspace_id/{expected_portal_uri}/agent_id/"
+        f"?experience={fab_constant.FAB_DEFAULT_OPEN_EXPERIENCE_FABRIC}"
+    ]
+
+
+def test_find_build_search_payload_agent_types_success() -> None:
+    from fabric_cli.commands.find import fab_find
+
+    args = Namespace(
+        search_text="agent",
+        params=["type=[dataagent,operationsagent]"],
+    )
+    payload = fab_find._build_search_payload(args, is_interactive=False)
+    assert payload == {
+        "search": "agent",
+        "pageSize": 1000,
+        "filter": "(Type eq 'DataAgent' or Type eq 'OperationsAgent')",
+    }

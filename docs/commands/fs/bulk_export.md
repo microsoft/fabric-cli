@@ -27,10 +27,11 @@ The `bulk-export` command exports all supported items from a workspace or folder
 ## Limitations
 
 - Folder-level bulk export is not supported when the folder contains an `Ontology` item.
+- `OperationsAgent` is in preview and supports user identity authentication only; service principal and managed identity authentication are not supported by the Fabric API when exporting `OperationsAgent` items.
 
 **Supported Item Types:**
 
-`AnomalyDetector`, `CopyJob`, `CosmosDBDatabase`, `DataBuildToolJob` `Dataflow`, `DataPipeline`, `DigitalTwinBuilder`, `DigitalTwinBuilderFlow`, `Environment`, `Eventhouse`, `EventSchemaSet`, `Eventstream`, `GraphModel`, `GraphQLApi`, `GraphQuerySet`, `KQLDashboard`, `KQLDatabase`, `KQLQueryset`, `Lakehouse`, `Map`, `MirroredDatabase`, `MLExperiment`, `MLModel`, `MountedDataFactory`, `Notebook`, `Ontology`, `OrgApp`, `OrgAppAudience`, `Plan`, `Reflex`, `Report`, `SemanticModel`, `SparkJobDefinition`, `SQLDatabase`, `UserDataFunction`, `VariableLibrary`
+`AnomalyDetector`, `CopyJob`, `CosmosDBDatabase`, `DataAgent`, `DataBuildToolJob`, `Dataflow`, `DataPipeline`, `DigitalTwinBuilder`, `DigitalTwinBuilderFlow`, `Environment`, `Eventhouse`, `EventSchemaSet`, `Eventstream`, `GraphModel`, `GraphQLApi`, `GraphQuerySet`, `KQLDashboard`, `KQLDatabase`, `KQLQueryset`, `Lakehouse`, `Map`, `MirroredDatabase`, `MLExperiment`, `MLModel`, `MountedDataFactory`, `Notebook`, `Ontology`, `OperationsAgent`, `OrgApp`, `OrgAppAudience`, `Plan`, `Reflex`, `Report`, `SemanticModel`, `SparkJobDefinition`, `SQLDatabase`, `UserDataFunction`, `VariableLibrary`
 
 Unsupported item types are automatically skipped and reported in the output summary.
 

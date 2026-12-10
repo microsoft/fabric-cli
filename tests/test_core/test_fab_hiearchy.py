@@ -1,6 +1,8 @@
 # Copyright (c) Microsoft Corporation.
 # Licensed under the MIT License.
 
+import base64
+import json
 from unittest.mock import patch
 
 import pytest
@@ -357,6 +359,55 @@ def test_command_support_success():
     assert e.value.status_code == fab_constant.ERROR_UNSUPPORTED_COMMAND
 
 
+@pytest.mark.parametrize("agent_type", ["DataAgent", "OperationsAgent"])
+@pytest.mark.parametrize(
+    "command",
+    [
+        Command.FS_CD,
+        Command.FS_EXISTS,
+        Command.FS_OPEN,
+        Command.FS_EXPORT,
+        Command.FS_IMPORT,
+        Command.FS_GET,
+        Command.FS_SET,
+        Command.FS_RM,
+        Command.FS_MKDIR,
+        Command.FS_CP,
+        Command.FS_MV,
+        Command.FS_BULKEXPORT,
+    ],
+)
+def test_agent_item_command_support_success(agent_type: str, command: Command) -> None:
+    tenant = Tenant(name="tenant_name", id="0000")
+    workspace = Workspace(
+        name="workspace_name", id="workspace_id", parent=tenant, type="Workspace"
+    )
+    agent_item = Item(
+        name="agent_name",
+        id="agent_id",
+        parent=workspace,
+        item_type=agent_type,
+    )
+    assert agent_item.check_command_support(command)
+
+
+@pytest.mark.parametrize("agent_type", ["DataAgent", "OperationsAgent"])
+def test_agent_item_unsupported_command_failure(agent_type: str) -> None:
+    tenant = Tenant(name="tenant_name", id="0000")
+    workspace = Workspace(
+        name="workspace_name", id="workspace_id", parent=tenant, type="Workspace"
+    )
+    agent_item = Item(
+        name="agent_name",
+        id="agent_id",
+        parent=workspace,
+        item_type=agent_type,
+    )
+    with pytest.raises(FabricCLIError) as e:
+        agent_item.check_command_support(Command.FS_START)
+    assert e.value.status_code == fab_constant.ERROR_UNSUPPORTED_COMMAND
+
+
 def test_create_virtual_item_container_success():
     tenant = Tenant(name="tenant_name", id="0000")
     workspace = Workspace(
@@ -669,6 +720,91 @@ class TestBuildPayload:
         item = _make_item("SemanticModel")
         with pytest.raises(FabricCLIError):
             resolve_definition_format(item.item_type, "UnknownFormat")
+
+    def test_payload_agent_items_nested_definition_success(self, tmp_path):
+        """DataAgent and OperationsAgent build default-format definition payloads."""
+        from fabric_cli.utils.fab_item_util import resolve_definition_format
+
+        # DataAgent definition has nested Files/Config/{draft,published} directories
+        da_expected_files = {
+            ".platform": {"metadata": {"type": "DataAgent", "displayName": "item"}},
+            "Files/Config/data_agent.json": {"$schema": "dataAgent/2.1.0"},
+            "Files/Config/draft/stage_config.json": {
+                "aiInstructions": "draft instructions"
+            },
+            "Files/Config/published/stage_config.json": {
+                "aiInstructions": "published instructions"
+            },
+        }
+        da_dir = tmp_path / "da"
+        for rel_path, content in da_expected_files.items():
+            file_path = da_dir / rel_path
+            file_path.parent.mkdir(parents=True, exist_ok=True)
+            file_path.write_text(json.dumps(content))
+
+        data_agent = _make_item("dataagent")
+        assert data_agent.item_type == ItemType.DATA_AGENT
+        da_fmt = resolve_definition_format(data_agent.item_type, None)
+        assert da_fmt == ""
+        da_payload = get_payload_for_item_type(str(da_dir), data_agent, da_fmt)
+        assert da_payload["type"] == "DataAgent"
+        assert "format" not in da_payload["definition"]
+        assert all(
+            p["payloadType"] == "InlineBase64"
+            for p in da_payload["definition"]["parts"]
+        )
+        da_decoded_by_path = {
+            p["path"]: json.loads(base64.b64decode(p["payload"]).decode("utf-8"))
+            for p in da_payload["definition"]["parts"]
+        }
+        assert da_decoded_by_path == da_expected_files
+
+        # OperationsAgent definition has Configurations.json and .platform
+        oa_expected_files = {
+            ".platform": {
+                "metadata": {"type": "OperationsAgent", "displayName": "item"}
+            },
+            "Configurations.json": {
+                "shouldRun": False,
+                "configuration": {"goals": "monitor latency"},
+            },
+        }
+        oa_dir = tmp_path / "oa"
+        for rel_path, content in oa_expected_files.items():
+            file_path = oa_dir / rel_path
+            file_path.parent.mkdir(parents=True, exist_ok=True)
+            file_path.write_text(json.dumps(content))
+
+        ops_agent = _make_item("operationsagent")
+        assert ops_agent.item_type == ItemType.OPERATIONS_AGENT
+        oa_fmt = resolve_definition_format(ops_agent.item_type, None)
+        assert oa_fmt == ""
+        oa_payload = get_payload_for_item_type(str(oa_dir), ops_agent, oa_fmt)
+        assert oa_payload["type"] == "OperationsAgent"
+        assert "format" not in oa_payload["definition"]
+        assert all(
+            p["payloadType"] == "InlineBase64"
+            for p in oa_payload["definition"]["parts"]
+        )
+        oa_decoded_by_path = {
+            p["path"]: json.loads(base64.b64decode(p["payload"]).decode("utf-8"))
+            for p in oa_payload["definition"]["parts"]
+        }
+        assert oa_decoded_by_path == oa_expected_files
+
+    @pytest.mark.parametrize(
+        "item_type",
+        [ItemType.DATA_AGENT, ItemType.OPERATIONS_AGENT],
+    )
+    def test_agent_items_invalid_format_raises_error_failure(
+        self, item_type: ItemType
+    ) -> None:
+        """DataAgent and OperationsAgent reject explicit --format arguments."""
+        from fabric_cli.utils.fab_item_util import resolve_definition_format
+
+        with pytest.raises(FabricCLIError) as exc_info:
+            resolve_definition_format(item_type, ".json")
+        assert exc_info.value.status_code == fab_constant.ERROR_INVALID_INPUT
 
 
 def test_create_folder_success():

@@ -23,7 +23,7 @@ fab find <query> [-P <params>] [-l] [-q <query>]
 
 ??? note "Supported type names"
 
-    `AnomalyDetector`, `ApacheAirflowJob`, `CopyJob`, `CosmosDBDatabase`, `Dataflow`, `Datamart`, `DataPipeline`, `DigitalTwinBuilder`, `DigitalTwinBuilderFlow`, `Environment`, `Eventhouse`, `EventSchemaSet`, `Eventstream`, `GraphModel`, `GraphQLApi`, `GraphQuerySet`, `KQLDashboard`, `KQLDatabase`, `KQLQueryset`, `Lakehouse`, `Map`, `MirroredAzureDatabricksCatalog`, `MirroredDatabase`, `MirroredWarehouse`, `MLExperiment`, `MLModel`, `MountedDataFactory`, `Notebook`, `Ontology`, `OperationsAgent`, `PaginatedReport`, `Reflex`, `Report`, `SemanticModel`, `SnowflakeDatabase`, `SparkJobDefinition`, `SQLDatabase`, `SQLEndpoint`, `UserDataFunction`, `VariableLibrary`, `Warehouse`, `WarehouseSnapshot`
+    `AnomalyDetector`, `ApacheAirflowJob`, `CopyJob`, `CosmosDBDatabase`, `DataAgent`, `Dataflow`, `Datamart`, `DataPipeline`, `DigitalTwinBuilder`, `DigitalTwinBuilderFlow`, `Environment`, `Eventhouse`, `EventSchemaSet`, `Eventstream`, `GraphModel`, `GraphQLApi`, `GraphQuerySet`, `KQLDashboard`, `KQLDatabase`, `KQLQueryset`, `Lakehouse`, `Map`, `MirroredAzureDatabricksCatalog`, `MirroredDatabase`, `MirroredWarehouse`, `MLExperiment`, `MLModel`, `MountedDataFactory`, `Notebook`, `Ontology`, `OperationsAgent`, `PaginatedReport`, `Reflex`, `Report`, `SemanticModel`, `SnowflakeDatabase`, `SparkJobDefinition`, `SQLDatabase`, `SQLEndpoint`, `UserDataFunction`, `VariableLibrary`, `Warehouse`, `WarehouseSnapshot`
 
     Type names are case-insensitive. `Dashboard` is not supported by the Catalog Search API.
 

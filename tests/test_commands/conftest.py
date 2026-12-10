@@ -79,6 +79,8 @@ ALL_ITEM_TYPES = [
     # ItemType.PLAN,
     ItemType.DATA_BUILD_TOOL_JOB,
     ItemType.DEPLOYMENT_PLAN,
+    ItemType.DATA_AGENT,
+    ItemType.OPERATIONS_AGENT,
 ]
 
 item_type_paramerter = pytest.mark.parametrize("item_type", ALL_ITEM_TYPES)
@@ -112,6 +114,8 @@ basic_item_parametrize = pytest.mark.parametrize(
         ItemType.ORG_APP,
         # ItemType.PLAN,
         ItemType.DATA_BUILD_TOOL_JOB,
+        ItemType.DATA_AGENT,
+        ItemType.OPERATIONS_AGENT,
     ],
 )
 
@@ -140,6 +144,8 @@ import_update_existing_item_success_params = pytest.mark.parametrize(
         ItemType.ORG_APP,
         ItemType.DATA_BUILD_TOOL_JOB,
         # ItemType.PLAN,
+        ItemType.DATA_AGENT,
+        ItemType.OPERATIONS_AGENT,
     ],
 )
 
@@ -172,6 +178,8 @@ import_create_new_item_success_params = pytest.mark.parametrize(
         ItemType.ORG_APP,
         # ItemType.PLAN,
         ItemType.DEPLOYMENT_PLAN,
+        ItemType.DATA_AGENT,
+        ItemType.OPERATIONS_AGENT,
     ],
 )
 
@@ -257,6 +265,8 @@ mv_item_to_item_success_params = pytest.mark.parametrize(
         ItemType.EVENT_SCHEMA_SET,
         ItemType.ORG_APP,
         # ItemType.PLAN,
+        ItemType.DATA_AGENT,
+        ItemType.OPERATIONS_AGENT,
     ],
 )
 
@@ -300,6 +310,8 @@ mv_item_within_workspace_rename_success_params = pytest.mark.parametrize(
         ItemType.EVENT_SCHEMA_SET,
         ItemType.ORG_APP,
         # ItemType.PLAN,
+        ItemType.DATA_AGENT,
+        ItemType.OPERATIONS_AGENT,
     ],
 )
 
@@ -388,6 +400,8 @@ set_item_metadata_for_all_types_success_item_params = pytest.mark.parametrize(
         ItemType.ORG_APP,
         # ItemType.PLAN,
         ItemType.DATA_BUILD_TOOL_JOB,
+        ItemType.DATA_AGENT,
+        ItemType.OPERATIONS_AGENT,
     ],
 )
 
@@ -463,6 +477,7 @@ export_item_with_extension_parameters = pytest.mark.parametrize(
         (ItemType.ORG_APP, ".json"),
         # (ItemType.PLAN, ".json"),
         (ItemType.DATA_BUILD_TOOL_JOB, ".json"),
+        (ItemType.OPERATIONS_AGENT, ".json"),
     ],
 )
 
@@ -492,6 +507,8 @@ export_item_types_parameters = pytest.mark.parametrize(
         ItemType.ORG_APP,
         ItemType.DATA_BUILD_TOOL_JOB,
         # ItemType.PLAN,
+        ItemType.DATA_AGENT,
+        ItemType.OPERATIONS_AGENT,
     ],
 )
 
@@ -539,6 +556,8 @@ export_item_default_format_parameters = pytest.mark.parametrize(
         (ItemType.ORG_APP, 2),
         (ItemType.DATA_BUILD_TOOL_JOB, 2),
         # (ItemType.PLAN, 2),
+        (ItemType.DATA_AGENT, 2),
+        (ItemType.OPERATIONS_AGENT, 2),
     ],
 )
 
@@ -563,6 +582,8 @@ export_item_invalid_format_parameters = pytest.mark.parametrize(
         (ItemType.ORG_APP, ".txt"),
         # (ItemType.PLAN, ".txt"),
         (ItemType.DATA_BUILD_TOOL_JOB, ".txt"),
+        (ItemType.DATA_AGENT, ".txt"),
+        (ItemType.OPERATIONS_AGENT, ".txt"),
     ],
 )
 
@@ -599,6 +620,8 @@ cp_item_types_success_params = pytest.mark.parametrize(
         ItemType.ORG_APP,
         # ItemType.PLAN,
         ItemType.DATA_BUILD_TOOL_JOB,
+        ItemType.DATA_AGENT,
+        ItemType.OPERATIONS_AGENT,
     ],
 )
 
@@ -623,6 +646,8 @@ cp_folder_item_types_success_params = pytest.mark.parametrize(
         ItemType.ORG_APP,
         # ItemType.PLAN,
         ItemType.DATA_BUILD_TOOL_JOB,
+        ItemType.DATA_AGENT,
+        ItemType.OPERATIONS_AGENT,
     ],
 )
 
@@ -682,6 +707,8 @@ ls_folder_content_success_params = pytest.mark.parametrize(
         ItemType.ORG_APP,
         # ItemType.PLAN,
         ItemType.DATA_BUILD_TOOL_JOB,
+        ItemType.DATA_AGENT,
+        ItemType.OPERATIONS_AGENT,
     ],
 )
 

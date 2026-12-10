@@ -254,6 +254,7 @@ fab set ws1.Workspace/rep1.Report -q definition.parts[0].payload.datasetReferenc
 - `.MirroredDatabase`, `.Reflex`
 - `.DigitalTwinBuilder`, `.DigitalTwinBuilderFlow`, `.Map`, `.MountedDataFactory`, `.CopyJob`, `.VariableLibrary`
 - `.DeploymentPlan`
+- `.DataAgent`, `.OperationsAgent`
 
 
 #### Copy Item to Workspace
@@ -332,6 +333,7 @@ fab export ws1.Workspace/nb1.Notebook -o /tmp
 - `.GraphModel`, `.Ontology`
 - `.AnomalyDetector`, `.DataBuildToolJob`, `.EventSchemaSet`, `.OrgApp`, `.OrgAppAudience`, `.Plan`
 - `.DeploymentPlan`
+- `.DataAgent`, `.OperationsAgent`
 
 
 #### Export to Lakehouse
