@@ -617,6 +617,10 @@ def test_auth_examples_preserve_modes_success(
                     "command": "fab auth login --azure-cli",
                 },
                 {
+                    "description": "command_line mode using a fixed browser callback port",
+                    "command": "fab auth login --redirect-port 8400",
+                },
+                {
                     "description": "command_line mode using service principal auth",
                     "command": "fab auth login -u <client_id> -p <client_secret> --tenant <tenant_id>",
                 },

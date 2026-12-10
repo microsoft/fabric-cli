@@ -24,6 +24,18 @@ fab auth login
 ? How would you like to authenticate Fabric CLI? Interactive with a web browser
 ```
 
+To use browser authentication on a remote machine, forward a port from your local machine and pass the same port to Fabric CLI. Keep the SSH connection open while signing in.
+
+```bash
+# Run on the local machine:
+ssh -o ExitOnForwardFailure=yes -L 8400:127.0.0.1:8400 user@remote
+
+# Run in the remote shell:
+BROWSER=echo fab auth login --redirect-port 8400
+```
+
+Open the printed sign-in URL in a browser on your local machine. If valid cached tokens are available, Fabric CLI may complete login without printing a URL or binding the port.
+
 
 ### Azure CLI Authentication
 

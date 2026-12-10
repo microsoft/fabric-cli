@@ -3,6 +3,8 @@
 
 """Tests for authentication argument parsing."""
 
+import pytest
+
 from fabric_cli.core.fab_parser_setup import CustomArgumentParser
 from fabric_cli.parsers import fab_auth_parser
 
@@ -29,3 +31,34 @@ class TestAuthParserAzureCli:
         parser = _build_auth_parser()
         args = parser.parse_args(["auth", "login"])
         assert args.azure_cli is False
+
+
+class TestAuthParserRedirectPort:
+    """Verify --redirect-port is parsed correctly."""
+
+    def test_redirect_port_sets_integer_success(self) -> None:
+        """--redirect-port should map to an integer value."""
+        parser = _build_auth_parser()
+        args = parser.parse_args(["auth", "login", "--redirect-port", "8400"])
+        assert args.redirect_port == 8400
+
+    def test_redirect_port_absent_defaults_none_success(self) -> None:
+        """Without --redirect-port, the value should be None."""
+        parser = _build_auth_parser()
+        args = parser.parse_args(["auth", "login"])
+        assert args.redirect_port is None
+
+    @pytest.mark.parametrize(
+        "arguments",
+        [
+            ["auth", "login", "--redirect-port", "not-a-port"],
+            ["auth", "login", "--redirect-port"],
+        ],
+    )
+    def test_redirect_port_rejects_invalid_integer_failure(
+        self, arguments: list[str]
+    ) -> None:
+        """--redirect-port should require an integer value."""
+        parser = _build_auth_parser()
+        with pytest.raises(SystemExit):
+            parser.parse_args(arguments)

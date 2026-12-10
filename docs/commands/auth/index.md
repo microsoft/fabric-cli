@@ -27,8 +27,10 @@ Authenticate with Fabric CLI.
 Uses the default tenant unless `--tenant` is specified.
 
 ```
-fab auth login [--tenant <tenant_id>]
+fab auth login [--tenant <tenant_id>] [--redirect-port <port>]
 ```
+
+Use `--redirect-port` to skip authentication-method selection and choose a fixed local callback port when interactive browser authentication is required. This is useful when signing in on a remote machine through SSH port forwarding. The value must be between 1 and 65535. If MSAL needs interactive authentication and cannot bind the port, login fails with an actionable error. Cached tokens may satisfy login without opening a browser or binding the port; this option does not force reauthentication. Specifying it disables platform authentication brokers for the login attempt.
 
 #### Azure CLI
 
@@ -60,6 +62,7 @@ fab auth login -u <client_id> --federated-token <token> --tenant <tenant_id>
 - `--certificate`: Path to certificate file. Optional.
 - `--azure-cli`: Use an existing Azure CLI login session as the token provider. Requires Azure CLI to be installed and logged in (`az login`). Optional.
 - `--tenant`: Tenant ID. Optional.
+- `--redirect-port`: Port for the local callback server used by interactive browser authentication. Optional. Cannot be combined with non-user authentication options.
 
 ---
 

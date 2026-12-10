@@ -1,6 +1,7 @@
 # Copyright (c) Microsoft Corporation.
 # Licensed under the MIT License.
 
+import errno
 import json
 import os
 import uuid
@@ -54,6 +55,7 @@ class FabAuth:
         self.aad_public_key = None
         # Reset the auth info
         self.app: msal.ClientApplication = None
+        self._enable_broker = True
         self._azure_cli_credential: Optional[AzureCliCredential] = None
         self._auth_info = {}
 
@@ -285,8 +287,8 @@ class FabAuth:
                     client_id=con.AUTH_DEFAULT_CLIENT_ID,
                     authority=self._get_authority_url(),
                     token_cache=self.cache,
-                    enable_broker_on_windows=True,
-                    enable_broker_on_mac=True,
+                    enable_broker_on_windows=self._enable_broker,
+                    enable_broker_on_mac=self._enable_broker,
                 )
                 self._set_auth_properties(
                     {
@@ -509,7 +511,18 @@ class FabAuth:
                 con.ERROR_AUTHENTICATION_FAILED,
             )
 
-    def set_access_mode(self, mode, tenant_id=None):
+    def _set_broker_enabled(self, enable_broker: bool) -> None:
+        if enable_broker != self._enable_broker:
+            self.app = None
+            self._enable_broker = enable_broker
+
+    def set_access_mode(
+        self,
+        mode: str,
+        tenant_id: Optional[str] = None,
+        enable_broker: bool = True,
+    ) -> None:
+        """Set the authentication mode and browser broker preference."""
         if mode not in con.AUTH_KEYS[con.IDENTITY_TYPE]:
             raise FabricCLIError(
                 ErrorMessages.Auth.invalid_identity_type(
@@ -525,6 +538,8 @@ class FabAuth:
             self._clear_azure_cli_identity_baseline()
         if tenant_id and self.get_tenant_id() != tenant_id:
             self.set_tenant(tenant_id)
+        if mode == "user":
+            self._set_broker_enabled(enable_broker)
         self._set_auth_property(con.IDENTITY_TYPE, mode)
 
     def set_tenant(self, tenant_id):
@@ -738,7 +753,12 @@ class FabAuth:
                     status_code=con.ERROR_AUTHENTICATION_FAILED,
                 )
 
-    def acquire_token(self, scope: list[str], interactive_renew=True) -> dict:
+    def acquire_token(
+        self,
+        scope: list[str],
+        interactive_renew: bool = True,
+        redirect_port: Optional[int] = None,
+    ) -> dict[str, Any]:
         """
         Core MSAL token acquisition method that returns the full MSAL result.
 
@@ -749,6 +769,8 @@ class FabAuth:
         Args:
             scope: The scopes for which to request the token
             interactive_renew: Whether to allow interactive authentication for user flows
+            redirect_port: Fixed local callback port for interactive browser authentication
+                when user mode has been configured with platform brokers disabled
 
         Returns:
             Full MSAL result dictionary containing access_token, expires_on, etc.
@@ -800,11 +822,40 @@ class FabAuth:
                     )
 
                     if token is None and interactive_renew:
-                        token = self._get_app().acquire_token_interactive(
-                            scopes=scope,
-                            prompt="select_account",
-                            parent_window_handle=msal.PublicClientApplication.CONSOLE_WINDOW_HANDLE,
-                        )
+                        interactive_args = {
+                            "scopes": scope,
+                            "prompt": "select_account",
+                            "parent_window_handle": msal.PublicClientApplication.CONSOLE_WINDOW_HANDLE,
+                        }
+                        if redirect_port is not None:
+                            interactive_args["port"] = redirect_port
+                        try:
+                            token = self._get_app().acquire_token_interactive(
+                                **interactive_args
+                            )
+                        except (OSError, ValueError) as error:
+                            is_bind_error = isinstance(
+                                error, OSError
+                            ) and error.errno in (
+                                errno.EADDRINUSE,
+                                errno.EACCES,
+                            )
+                            context = error.__context__
+                            is_wrapped_bind_error = (
+                                isinstance(error, ValueError)
+                                and isinstance(context, OSError)
+                                and context.errno in (errno.EADDRINUSE, errno.EACCES)
+                            )
+                            if redirect_port is not None and (
+                                is_bind_error or is_wrapped_bind_error
+                            ):
+                                raise FabricCLIError(
+                                    ErrorMessages.Auth.redirect_port_unavailable(
+                                        redirect_port
+                                    ),
+                                    status_code=con.ERROR_AUTHENTICATION_FAILED,
+                                ) from error
+                            raise
                         if token is not None and "id_token_claims" in token:
                             claims = token.get("id_token_claims")
                             self.set_tenant(claims["tid"])
@@ -831,7 +882,12 @@ class FabAuth:
         finally:
             restrict_existing_file(self.cache_file)
 
-    def get_access_token(self, scope: list[str], interactive_renew=True) -> str | None:
+    def get_access_token(
+        self,
+        scope: list[str],
+        interactive_renew: bool = True,
+        redirect_port: Optional[int] = None,
+    ) -> str | None:
         """
         Get an access token string for the specified scopes.
 
@@ -841,6 +897,8 @@ class FabAuth:
         Args:
             scope: The scopes for which to request the token
             interactive_renew: Whether to allow interactive authentication for user flows
+            redirect_port: Fixed local callback port for interactive browser authentication
+                when user mode has been configured with platform brokers disabled
 
         Returns:
             Access token string or None if acquisition fails
@@ -848,13 +906,14 @@ class FabAuth:
         Raises:
             FabricCLIError: When token acquisition fails
         """
-        token_result = self.acquire_token(scope, interactive_renew)
+        token_result = self.acquire_token(scope, interactive_renew, redirect_port)
         return token_result.get("access_token", None)
 
     def logout(self):
         self._auth_info = {}
 
         self.app = None
+        self._enable_broker = True
 
         # Clear Azure CLI state
         self._azure_cli_credential = None
