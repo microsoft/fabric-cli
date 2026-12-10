@@ -648,6 +648,8 @@ def register_start_parser(subparsers: _SubParsersAction) -> None:
         "$ start .capacities/capac1.Capacity .\n",
         "# start mirroring",
         "$ start ws1.Workspace/mir1.MirroredDatabase -f",
+        "# enable Monitoring data collection",
+        "$ start ws1.Workspace/monitor.Monitoring",
     ]
 
     start_parser = subparsers.add_parser(
@@ -672,6 +674,8 @@ def register_stop_parser(subparsers: _SubParsersAction) -> None:
         "$ stop .capacities/capac1.Capacity .\n",
         "# stop mirroring",
         "$ stop ws1.Workspace/mir1.MirroredDatabase -f",
+        "# disable Monitoring data collection",
+        "$ stop ws1.Workspace/monitor.Monitoring",
     ]
 
     stop_parser = subparsers.add_parser(

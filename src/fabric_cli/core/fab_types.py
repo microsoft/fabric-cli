@@ -279,6 +279,7 @@ class ItemType(_BaseItemType):
     MIRRORED_DATABASE = "MirroredDatabase"
     ML_EXPERIMENT = "MLExperiment"
     ML_MODEL = "MLModel"
+    MONITORING = "Monitoring"
     NOTEBOOK = "Notebook"
     ONTOLOGY = "Ontology"
     OPERATIONS_AGENT = "OperationsAgent"
@@ -534,6 +535,7 @@ format_mapping = {
     ItemType.ML_MODEL: "mlModels",
     ItemType.MIRRORED_WAREHOUSE: "mirroredWarehouses",
     ItemType.MIRRORED_DATABASE: "mirroredDatabases",
+    ItemType.MONITORING: "monitoringItems",
     ItemType.NOTEBOOK: "notebooks",
     ItemType.ONTOLOGY: "ontologies",
     ItemType.OPERATIONS_AGENT: "operationsAgents",
@@ -624,6 +626,10 @@ definition_format_mapping = {
     ItemType.DEPLOYMENT_PLAN: {
         "default": "",
         "DeploymentPlanFormat": "DeploymentPlanFormat",
+    },
+    ItemType.MONITORING: {
+        "default": "MonitoringV1",
+        "MonitoringV1": "MonitoringV1",
     },
     ItemType.SPARK_JOB_DEFINITION: {
         "default": "SparkJobDefinitionV1",

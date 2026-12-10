@@ -191,9 +191,7 @@ def _copy_nested_folders(
 
         for item in utils_fs.get_ws_elements(nested_folder):
             try:
-                if isinstance(item, Item) and item.check_command_support(
-                    Command.FS_EXPORT
-                ):
+                if isinstance(item, Item) and item.check_command_support(Command.FS_CP):
                     supported_items.append(item)
             except Exception:
                 pass
