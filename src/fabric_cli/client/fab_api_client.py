@@ -8,7 +8,6 @@ import re
 import time
 from argparse import Namespace
 from typing import Optional
-from urllib.parse import urlparse
 
 import requests
 from requests.adapters import HTTPAdapter, Retry
@@ -29,7 +28,7 @@ from fabric_cli.utils.fab_http_polling_utils import (
     get_lro_polling_interval,
     get_polling_interval,
 )
-from fabric_cli.utils.fab_util import GUID_PATTERN_STR
+from fabric_cli.utils.fab_util import GUID_PATTERN_STR, is_valid_guid
 
 _HOST_APP_VERSION_RE = re.compile(r"\d+(\.\d+){0,2}(-[a-zA-Z0-9\.-]+)?")
 
@@ -373,15 +372,25 @@ def _print_response_details(response: ApiResponse) -> None:
     fab_logger.log_debug(json.dumps(dict(response_details), indent=4))
 
 
+def _validate_operation_id(operation_id: Optional[str]) -> str:
+    """Validate and return a Fabric long-running operation ID (GUID)."""
+    if not operation_id or len(operation_id) != 36 or not is_valid_guid(operation_id):
+        raise FabricCLIError(
+            ErrorMessages.Client.invalid_operation_id(),
+            fab_constant.ERROR_INVALID_GUID,
+        )
+    return operation_id
+
+
 def _handle_fab_long_running_op(response: ApiResponse) -> ApiResponse:
     location_header = response.headers.get("Location", "")
-    operation_id = response.headers.get("x-ms-operation-id", "")
+    has_operation_id = "x-ms-operation-id" in response.headers
 
-    if not location_header and not operation_id:
+    if not location_header and not has_operation_id:
         return response
 
+    operation_id = _validate_operation_id(response.headers.get("x-ms-operation-id"))
     operation_uri = f"operations/{operation_id}"
-    hostname = urlparse(location_header).hostname or fab_constant.API_ENDPOINT_FABRIC
 
     return _poll_operation(
         audience="fabric",
@@ -389,7 +398,7 @@ def _handle_fab_long_running_op(response: ApiResponse) -> ApiResponse:
         original_response=response,
         scope=fab_constant.SCOPE_FABRIC_DEFAULT,
         check_status=True,
-        hostname=hostname,
+        hostname=fab_constant.API_ENDPOINT_FABRIC,
     )
 
 
@@ -505,13 +514,13 @@ def _fetch_operation_result(
     # If it is an Operation API, fetch the result
     if "operations/" in uri:
         try:
-            location_header = response.headers.get("Location", "")
-            hostname = (
-                urlparse(location_header).hostname or fab_constant.API_ENDPOINT_FABRIC
+            operation_id = _validate_operation_id(
+                response.headers.get("x-ms-operation-id")
+                or original_response.headers.get("x-ms-operation-id")
             )
-            args.uri = f"{uri}/result"
+            args.uri = f"operations/{operation_id}/result"
             args.method = "get"
-            return do_request(args, hostname=hostname)
+            return do_request(args, hostname=fab_constant.API_ENDPOINT_FABRIC)
         except FabricAPIError as e:
             if e.status_code != "OperationHasNoResult":
                 raise e
