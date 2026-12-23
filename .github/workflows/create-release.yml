@@ -121,7 +121,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG_NAME: ${{ steps.set_vars.outputs.tag_name }}
-          TARGET_COMMIT: ${{ steps.set_vars.outputs.target_commit }}
           ACTUAL_SHA: ${{ steps.set_vars.outputs.actual_sha }}
           CHANGELOG_FILE: ${{ steps.set_vars.outputs.changelog_file_path }}
           REPOSITORY: ${{ github.repository }}
@@ -140,7 +139,7 @@ jobs:
           if gh release create "$TAG_NAME" \
             --title "$TAG_NAME" \
             --notes-file "$CHANGELOG_FILE" \
-            --target "$TARGET_COMMIT"; then
+            --target "$ACTUAL_SHA"; then
             
             cat >> "$GITHUB_STEP_SUMMARY" << EOF
           ## ✅ Release Created Successfully!
