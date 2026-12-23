@@ -16,35 +16,27 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      VERSION: ${{ github.event.inputs.version }}
+      COMMIT_SHA: ${{ github.event.inputs.commit_sha }}
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0  # Required to access full commit history for validation
 
-      - name: Display workflow information
+      - name: Validate release inputs
         run: |
-          if [ -n "${{ github.event.inputs.commit_sha }}" ]; then
-            TARGET_INFO="- **Target Commit:** \`${{ github.event.inputs.commit_sha }}\`"
-          else
-            TARGET_INFO="- **Target Commit:** Latest commit on current branch (HEAD)"
+          if [[ ! "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$ ]]; then
+            echo "Error: Version must be a v-prefixed release version (e.g., v1.2.0)."
+            exit 1
           fi
 
-          cat >> $GITHUB_STEP_SUMMARY << EOF
-          # 🚀 Create Release Workflow
-
-          ## ℹ️ Workflow Information
-          - **Version:** ${{ github.event.inputs.version }}
-          $TARGET_INFO
-
-          EOF
-
-      - name: Validate commit SHA (if provided)
-        if: ${{ github.event.inputs.commit_sha != '' }}
-        run: |
-          COMMIT_SHA="${{ github.event.inputs.commit_sha }}"
-          if ! git rev-parse --verify "$COMMIT_SHA^{commit}" >/dev/null 2>&1; then
-            cat >> $GITHUB_STEP_SUMMARY << EOF
+          if [ -n "$COMMIT_SHA" ] && {
+            [[ ! "$COMMIT_SHA" =~ ^[0-9a-fA-F]{7,40}$ ]] ||
+            ! git rev-parse --verify "$COMMIT_SHA^{commit}" >/dev/null 2>&1
+          }; then
+            cat >> "$GITHUB_STEP_SUMMARY" << EOF
           ## ❌ Error: Invalid Commit SHA
 
           The provided commit SHA \`$COMMIT_SHA\` is not valid or does not exist in this repository.
@@ -58,14 +50,27 @@ jobs:
             echo "Error: Invalid commit SHA: $COMMIT_SHA"
             exit 1
           fi
-          echo "✅ Commit SHA validated successfully: $COMMIT_SHA"
+
+      - name: Display workflow information
+        run: |
+          if [ -n "$COMMIT_SHA" ]; then
+            TARGET_INFO="- **Target Commit:** \`$COMMIT_SHA\`"
+          else
+            TARGET_INFO="- **Target Commit:** Latest commit on current branch (HEAD)"
+          fi
+
+          cat >> "$GITHUB_STEP_SUMMARY" << EOF
+          # 🚀 Create Release Workflow
+
+          ## ℹ️ Workflow Information
+          - **Version:** $VERSION
+          $TARGET_INFO
+
+          EOF
 
       - name: Set up release variables
         id: set_vars
         run: |
-          VERSION="${{ github.event.inputs.version }}"
-          COMMIT_SHA="${{ github.event.inputs.commit_sha }}"
-          
           # Use provided commit SHA or default to HEAD
           if [ -n "$COMMIT_SHA" ]; then
             TARGET_COMMIT="$COMMIT_SHA"
@@ -73,13 +78,13 @@ jobs:
             TARGET_COMMIT="HEAD"
           fi
           
-          echo "tag_name=$VERSION" >> $GITHUB_OUTPUT
-          echo "changelog_file_path=.changes/${VERSION}.md" >> $GITHUB_OUTPUT
-          echo "target_commit=$TARGET_COMMIT" >> $GITHUB_OUTPUT
+          echo "tag_name=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "changelog_file_path=.changes/${VERSION}.md" >> "$GITHUB_OUTPUT"
+          echo "target_commit=$TARGET_COMMIT" >> "$GITHUB_OUTPUT"
           
           # Get the actual commit SHA for display
-          ACTUAL_SHA=$(git rev-parse "$TARGET_COMMIT")
-          echo "actual_sha=$ACTUAL_SHA" >> $GITHUB_OUTPUT
+          ACTUAL_SHA=$(git rev-parse --verify "$TARGET_COMMIT^{commit}")
+          echo "actual_sha=$ACTUAL_SHA" >> "$GITHUB_OUTPUT"
           
           echo "✅ Release variables set:"
           echo "  - Tag name: $VERSION"
@@ -87,10 +92,11 @@ jobs:
           echo "  - Changelog file: .changes/${VERSION}.md"
 
       - name: Validate release notes file
+        env:
+          CHANGELOG_FILE: ${{ steps.set_vars.outputs.changelog_file_path }}
         run: |
-          CHANGELOG_FILE="${{ steps.set_vars.outputs.changelog_file_path }}"
           if [ ! -f "$CHANGELOG_FILE" ]; then
-            cat >> $GITHUB_STEP_SUMMARY << EOF
+            cat >> "$GITHUB_STEP_SUMMARY" << EOF
           ## ❌ Error: Release Notes File Not Found
 
           The release notes file was not found at the expected location:
@@ -100,8 +106,8 @@ jobs:
           \`\`\`
 
           ### 📝 What to do:
-          1. Ensure you have created the changelog file for version \`${{ steps.set_vars.outputs.tag_name }}\`
-          2. The file should be located at: \`.changes/${{ steps.set_vars.outputs.tag_name }}.md\`
+          1. Ensure you have created the changelog file for version \`$VERSION\`
+          2. The file should be located at: \`.changes/${VERSION}.md\`
           3. You can use \`changie batch <version>\` to generate the changelog file
 
           ### 📂 Available changelog files:
@@ -118,48 +124,52 @@ jobs:
       - name: Create Release with GitHub CLI
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ steps.set_vars.outputs.tag_name }}
+          ACTUAL_SHA: ${{ steps.set_vars.outputs.actual_sha }}
+          CHANGELOG_FILE: ${{ steps.set_vars.outputs.changelog_file_path }}
+          TARGET_COMMIT: ${{ steps.set_vars.outputs.target_commit }}
         run: |
-          cat >> $GITHUB_STEP_SUMMARY << EOF
+          cat >> "$GITHUB_STEP_SUMMARY" << EOF
           ## 🏗️ Creating Release
 
           Creating release with the following details:
-          - **Tag:** \`${{ steps.set_vars.outputs.tag_name }}\`
-          - **Target Commit:** \`${{ steps.set_vars.outputs.actual_sha }}\`
-          - **Notes File:** \`${{ steps.set_vars.outputs.changelog_file_path }}\`
+          - **Tag:** \`$TAG_NAME\`
+          - **Target Commit:** \`$ACTUAL_SHA\`
+          - **Notes File:** \`$CHANGELOG_FILE\`
 
           EOF
 
           # Create the release with the target commit
-          if gh release create ${{ steps.set_vars.outputs.tag_name }} \
-            --title "${{ steps.set_vars.outputs.tag_name }}" \
-            --notes-file "${{ steps.set_vars.outputs.changelog_file_path }}" \
-            --target "${{ steps.set_vars.outputs.target_commit }}"; then
+          if gh release create "$TAG_NAME" \
+            --title "$TAG_NAME" \
+            --notes-file "$CHANGELOG_FILE" \
+            --target "$TARGET_COMMIT"; then
             
-            cat >> $GITHUB_STEP_SUMMARY << EOF
+            cat >> "$GITHUB_STEP_SUMMARY" << EOF
           ## ✅ Release Created Successfully!
 
-          🎉 **Release \`${{ steps.set_vars.outputs.tag_name }}\` has been created!**
+          🎉 **Release \`$TAG_NAME\` has been created!**
 
           ### 📋 Release Details:
-          - **Tag:** \`${{ steps.set_vars.outputs.tag_name }}\`
-          - **Commit:** \`${{ steps.set_vars.outputs.actual_sha }}\`
-          - **Release URL:** [View Release](https://github.com/${{ github.repository }}/releases/tag/${{ steps.set_vars.outputs.tag_name }})
+          - **Tag:** \`$TAG_NAME\`
+          - **Commit:** \`$ACTUAL_SHA\`
+          - **Release URL:** [View Release](https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG_NAME})
 
           EOF
           else
-            cat >> $GITHUB_STEP_SUMMARY << EOF
+            cat >> "$GITHUB_STEP_SUMMARY" << EOF
           ## ❌ Error: Failed to Create Release
 
           The GitHub CLI failed to create the release. This could be due to:
 
           ### 🔍 Common Issues:
-          - A release with tag \`${{ steps.set_vars.outputs.tag_name }}\` already exists
+          - A release with tag \`$TAG_NAME\` already exists
           - Insufficient permissions to create releases
           - Network connectivity issues
           - Invalid release notes format
 
           ### 📝 Next Steps:
-          1. Check if the tag already exists: \`git tag -l '${{ steps.set_vars.outputs.tag_name }}'\`
+          1. Check if the tag already exists: \`git tag -l '$TAG_NAME'\`
           2. Verify you have the necessary permissions to create releases
           3. Review the workflow run logs for detailed error messages
 
