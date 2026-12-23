@@ -10,7 +10,9 @@ import pytest
 from requests.structures import CaseInsensitiveDict
 
 from fabric_cli.client.fab_api_client import (
+    _fetch_operation_result,
     _get_host_app,
+    _handle_fab_long_running_op,
     _poll_operation,
     _transform_workspace_url_for_private_link_if_needed,
     do_request,
@@ -18,7 +20,9 @@ from fabric_cli.client.fab_api_client import (
 from fabric_cli.client.fab_api_types import ApiResponse
 from fabric_cli.core import fab_constant
 from fabric_cli.core.fab_auth import FabAuth
-from fabric_cli.core.fab_exceptions import FabricAPIError
+from fabric_cli.core.fab_exceptions import FabricAPIError, FabricCLIError
+from fabric_cli.errors import ErrorMessages
+from tests.test_commands.utils import normalize_fabric_operation_uri
 
 
 def test_fabric_polls_use_heuristic_then_latest_retry_after_success() -> None:
@@ -599,3 +603,259 @@ def test_do_request_user_agent_header(
     expected_user_agent = base_user_agent + expected_suffix
 
     assert user_agent == expected_user_agent
+
+
+def test_handle_fab_long_running_op_ignores_untrusted_location_host() -> None:
+    operation_id = str(uuid.uuid4())
+    response = ApiResponse(
+        202,
+        "",
+        b"",
+        CaseInsensitiveDict(
+            {
+                "Location": f"https://evil.example/v1/operations/{operation_id}",
+                "x-ms-operation-id": operation_id,
+            }
+        ),
+    )
+    expected = ApiResponse(200, "", b"", CaseInsensitiveDict())
+
+    with patch(
+        "fabric_cli.client.fab_api_client._poll_operation", return_value=expected
+    ) as poll:
+        result = _handle_fab_long_running_op(response)
+
+    assert result is expected
+    poll.assert_called_once_with(
+        audience="fabric",
+        uri=f"operations/{operation_id}",
+        original_response=response,
+        scope=fab_constant.SCOPE_FABRIC_DEFAULT,
+        check_status=True,
+        hostname=fab_constant.API_ENDPOINT_FABRIC,
+    )
+
+
+def test_handle_fab_long_running_op_returns_response_without_polling_headers() -> None:
+    response = ApiResponse(202, "", b"", CaseInsensitiveDict())
+
+    with patch("fabric_cli.client.fab_api_client._poll_operation") as poll:
+        result = _handle_fab_long_running_op(response)
+
+    assert result is response
+    poll.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        CaseInsensitiveDict({"Location": f"https://evil.example/v1/operations/1234"}),
+        CaseInsensitiveDict(
+            {
+                "Location": (
+                    f"https://{fab_constant.API_ENDPOINT_FABRIC}/v1/operations/"
+                    f"{uuid.uuid4()}"
+                )
+            }
+        ),
+        CaseInsensitiveDict({"x-ms-operation-id": ""}),
+        CaseInsensitiveDict(
+            {
+                "Location": f"https://evil.example/v1/operations/{uuid.uuid4()}",
+                "x-ms-operation-id": "not-a-guid",
+            }
+        ),
+        CaseInsensitiveDict({"x-ms-operation-id": "../../evil"}),
+        CaseInsensitiveDict({"x-ms-operation-id": f"{uuid.uuid4()}/extra"}),
+        CaseInsensitiveDict({"x-ms-operation-id": f"{uuid.uuid4()}\n"}),
+    ],
+)
+def test_handle_fab_long_running_op_rejects_missing_or_invalid_operation_id(
+    headers: CaseInsensitiveDict,
+) -> None:
+    response = ApiResponse(202, "", b"", headers)
+
+    with patch("fabric_cli.client.fab_api_client._poll_operation") as poll:
+        with pytest.raises(FabricCLIError) as exc_info:
+            _handle_fab_long_running_op(response)
+
+    assert exc_info.value.message == ErrorMessages.Client.invalid_operation_id()
+    assert exc_info.value.status_code == fab_constant.ERROR_INVALID_GUID
+    poll.assert_not_called()
+
+
+def test_fetch_operation_result_ignores_untrusted_location_host() -> None:
+    operation_id = str(uuid.uuid4())
+    args = Namespace(uri=f"operations/{operation_id}", method="get")
+    original = ApiResponse(
+        202, "", b"", CaseInsensitiveDict({"x-ms-operation-id": operation_id})
+    )
+    poll_response = ApiResponse(
+        200,
+        json.dumps({"status": "Succeeded"}),
+        b"",
+        CaseInsensitiveDict(
+            {
+                "Location": f"https://evil.example/v1/operations/{operation_id}/result",
+                "x-ms-operation-id": operation_id,
+            }
+        ),
+    )
+    expected = ApiResponse(200, '{"ok": true}', b'{"ok": true}', CaseInsensitiveDict())
+
+    with patch(
+        "fabric_cli.client.fab_api_client.do_request", return_value=expected
+    ) as req:
+        result = _fetch_operation_result(
+            args, f"operations/{operation_id}", poll_response, original
+        )
+
+    assert result is expected
+    assert args.uri == f"operations/{operation_id}/result"
+    assert args.method == "get"
+    req.assert_called_once_with(args, hostname=fab_constant.API_ENDPOINT_FABRIC)
+
+
+def test_fetch_operation_result_falls_back_to_original_operation_id() -> None:
+    operation_id = str(uuid.uuid4())
+    args = Namespace(uri=f"operations/{operation_id}", method="get")
+    original = ApiResponse(
+        202, "", b"", CaseInsensitiveDict({"x-ms-operation-id": operation_id})
+    )
+    poll_response = ApiResponse(
+        200,
+        json.dumps({"status": "Succeeded"}),
+        b"",
+        CaseInsensitiveDict(
+            {"Location": f"https://evil.example/v1/operations/{operation_id}/result"}
+        ),
+    )
+    expected = ApiResponse(200, "{}", b"{}", CaseInsensitiveDict())
+
+    with patch(
+        "fabric_cli.client.fab_api_client.do_request", return_value=expected
+    ) as req:
+        result = _fetch_operation_result(
+            args, f"operations/{operation_id}", poll_response, original
+        )
+
+    assert result is expected
+    assert args.uri == f"operations/{operation_id}/result"
+    req.assert_called_once_with(args, hostname=fab_constant.API_ENDPOINT_FABRIC)
+
+
+@pytest.mark.parametrize("bad_id", [None, "", "not-a-guid", "../../evil"])
+def test_fetch_operation_result_rejects_missing_or_invalid_operation_id(
+    bad_id: str | None,
+) -> None:
+    operation_id = str(uuid.uuid4())
+    args = Namespace(uri=f"operations/{operation_id}", method="get")
+    original_headers: CaseInsensitiveDict = CaseInsensitiveDict()
+    poll_headers = CaseInsensitiveDict(
+        {"Location": f"https://evil.example/v1/operations/{operation_id}/result"}
+    )
+    if bad_id is not None:
+        poll_headers["x-ms-operation-id"] = bad_id
+        original_headers["x-ms-operation-id"] = bad_id
+    original = ApiResponse(202, "", b"", original_headers)
+    poll_response = ApiResponse(
+        200, json.dumps({"status": "Succeeded"}), b"", poll_headers
+    )
+
+    with patch("fabric_cli.client.fab_api_client.do_request") as req:
+        with pytest.raises(FabricCLIError) as exc_info:
+            _fetch_operation_result(
+                args, f"operations/{operation_id}", poll_response, original
+            )
+
+    assert exc_info.value.message == ErrorMessages.Client.invalid_operation_id()
+    assert exc_info.value.status_code == fab_constant.ERROR_INVALID_GUID
+    req.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "configured_endpoint",
+    [fab_constant.API_ENDPOINT_FABRIC, "custom-fabric.example.com"],
+)
+@patch.object(FabAuth(), "get_access_token", return_value="dummy-token")
+def test_do_request_lro_polls_and_fetches_result_using_configured_endpoint(
+    mock_get_token, monkeypatch, configured_endpoint: str
+) -> None:
+    monkeypatch.setattr(fab_constant, "API_ENDPOINT_FABRIC", configured_endpoint)
+    operation_id = str(uuid.uuid4())
+
+    class DummyResponse:
+        def __init__(self, status_code: int, text: str = "", headers=None) -> None:
+            self.status_code = status_code
+            self.text = text
+            self.content = text.encode()
+            self.headers = CaseInsensitiveDict(headers or {})
+
+    responses = [
+        DummyResponse(
+            202,
+            headers={
+                "Location": f"https://evil.example/v1/operations/{operation_id}",
+                "x-ms-operation-id": operation_id,
+                "Retry-After": "0",
+            },
+        ),
+        DummyResponse(
+            200,
+            text=json.dumps({"status": "Running"}),
+            headers={"x-ms-operation-id": operation_id, "Retry-After": "0"},
+        ),
+        DummyResponse(
+            200,
+            text=json.dumps({"status": "Succeeded"}),
+            headers={
+                "Location": f"https://evil.example/v1/operations/{operation_id}/result",
+                "x-ms-operation-id": operation_id,
+            },
+        ),
+        DummyResponse(200, text='{"id": "result-123"}'),
+    ]
+
+    args = Namespace(uri="workspaces", method="post", audience=None, wait=True)
+
+    with (
+        patch("requests.Session.request", side_effect=responses) as mock_request,
+        patch("fabric_cli.client.fab_api_client.time.sleep"),
+        patch("fabric_cli.client.fab_api_client.fab_logger.log_progress"),
+    ):
+        result = do_request(args)
+
+    assert result.status_code == 200
+    assert result.text == '{"id": "result-123"}'
+    called_urls = [c.kwargs["url"] for c in mock_request.call_args_list]
+    assert called_urls == [
+        f"https://{configured_endpoint}/v1/workspaces",
+        f"https://{configured_endpoint}/v1/operations/{operation_id}",
+        f"https://{configured_endpoint}/v1/operations/{operation_id}",
+        f"https://{configured_endpoint}/v1/operations/{operation_id}/result",
+    ]
+
+
+@pytest.mark.parametrize(
+    "uri, expected",
+    [
+        (
+            "https://wabi-west-europe-redirect.analysis.windows.net/v1/operations/1234",
+            f"https://{fab_constant.API_ENDPOINT_FABRIC}/v1/operations/1234",
+        ),
+        (
+            "https://wabi-us-central-b-primary-redirect.analysis.windows.net/v1/operations/1234/result",
+            f"https://{fab_constant.API_ENDPOINT_FABRIC}/v1/operations/1234/result",
+        ),
+        (
+            "https://evil.example/v1/operations/1234",
+            "https://evil.example/v1/operations/1234",
+        ),
+        (
+            "https://wabi-west-europe-redirect.analysis.windows.net/v1/workspaces",
+            "https://wabi-west-europe-redirect.analysis.windows.net/v1/workspaces",
+        ),
+    ],
+)
+def test_normalize_fabric_operation_uri(uri: str, expected: str) -> None:
+    assert normalize_fabric_operation_uri(uri) == expected
