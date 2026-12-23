@@ -10,6 +10,8 @@ import pytest
 from requests.structures import CaseInsensitiveDict
 
 from fabric_cli.client.fab_api_client import (
+    _fetch_operation_result,
+    _handle_fab_long_running_op,
     _get_host_app,
     _poll_operation,
     _transform_workspace_url_for_private_link_if_needed,
@@ -18,7 +20,135 @@ from fabric_cli.client.fab_api_client import (
 from fabric_cli.client.fab_api_types import ApiResponse
 from fabric_cli.core import fab_constant
 from fabric_cli.core.fab_auth import FabAuth
-from fabric_cli.core.fab_exceptions import FabricAPIError
+from fabric_cli.core.fab_exceptions import FabricAPIError, FabricCLIError
+
+
+@pytest.mark.parametrize(
+    ("location", "expected_hostname"),
+    [
+        (
+            "https://api.fabric.microsoft.com/v1/operations/test",
+            "api.fabric.microsoft.com",
+        ),
+        (
+            "https://0123456789abcdef0123456789abcdef.z01.w.api.fabric.microsoft.com/v1/operations/test",
+            "0123456789abcdef0123456789abcdef.z01.w.api.fabric.microsoft.com",
+        ),
+    ],
+)
+def test_fabric_lro_location_supported_host_is_used_for_polling(
+    location: str, expected_hostname: str
+) -> None:
+    response = ApiResponse(
+        202,
+        "",
+        b"",
+        CaseInsensitiveDict({"Location": location, "x-ms-operation-id": "test"}),
+    )
+    with patch(
+        "fabric_cli.client.fab_api_client._poll_operation", return_value=response
+    ) as poll_operation:
+        assert _handle_fab_long_running_op(response) is response
+
+    assert poll_operation.call_args.kwargs["hostname"] == expected_hostname
+
+
+def test_fabric_lro_location_external_host_is_rejected_before_polling() -> None:
+    response = ApiResponse(
+        202,
+        "",
+        b"",
+        CaseInsensitiveDict(
+            {
+                "Location": "https://attacker.example/operations/test",
+                "x-ms-operation-id": "test",
+            }
+        ),
+    )
+    with (
+        patch("fabric_cli.client.fab_api_client._poll_operation") as poll_operation,
+        pytest.raises(FabricCLIError) as exc_info,
+    ):
+        _handle_fab_long_running_op(response)
+
+    assert exc_info.value.status_code == fab_constant.ERROR_INVALID_HOSTNAME
+    poll_operation.assert_not_called()
+
+
+def test_fabric_lro_location_accepts_configured_api_endpoint(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    endpoint = "custom.fabric.microsoft.com"
+    monkeypatch.setattr(fab_constant, "API_ENDPOINT_FABRIC", endpoint)
+    response = ApiResponse(
+        202,
+        "",
+        b"",
+        CaseInsensitiveDict(
+            {
+                "Location": f"https://{endpoint}/v1/operations/test",
+                "x-ms-operation-id": "test",
+            }
+        ),
+    )
+    with patch(
+        "fabric_cli.client.fab_api_client._poll_operation", return_value=response
+    ) as poll_operation:
+        _handle_fab_long_running_op(response)
+
+    assert poll_operation.call_args.kwargs["hostname"] == endpoint
+
+
+@pytest.mark.parametrize(
+    ("location", "expected_hostname"),
+    [
+        (
+            "https://api.fabric.microsoft.com/v1/operations/test/result",
+            "api.fabric.microsoft.com",
+        ),
+        (
+            "https://0123456789abcdef0123456789abcdef.z01.w.api.fabric.microsoft.com/v1/operations/test/result",
+            "0123456789abcdef0123456789abcdef.z01.w.api.fabric.microsoft.com",
+        ),
+    ],
+)
+def test_fabric_operation_result_supported_host_is_used(
+    location: str, expected_hostname: str
+) -> None:
+    args = Namespace(uri="operations/test", method="get", audience="fabric")
+    response = ApiResponse(200, "", b"", CaseInsensitiveDict({"Location": location}))
+    original_response = ApiResponse(202, "", b"", CaseInsensitiveDict())
+    with patch(
+        "fabric_cli.client.fab_api_client.do_request", return_value=response
+    ) as request:
+        assert (
+            _fetch_operation_result(
+                args, "operations/test", response, original_response
+            )
+            is response
+        )
+
+    request.assert_called_once_with(args, hostname=expected_hostname)
+    assert args.uri == "operations/test/result"
+
+
+def test_fabric_operation_result_external_host_is_rejected_before_request() -> None:
+    args = Namespace(uri="operations/test", method="get", audience="fabric")
+    response = ApiResponse(
+        200,
+        "",
+        b"",
+        CaseInsensitiveDict({"Location": "https://attacker.example/result"}),
+    )
+    original_response = ApiResponse(202, "", b"", CaseInsensitiveDict())
+    with (
+        patch("fabric_cli.client.fab_api_client.do_request") as request,
+        pytest.raises(FabricCLIError) as exc_info,
+    ):
+        _fetch_operation_result(args, "operations/test", response, original_response)
+
+    assert exc_info.value.status_code == fab_constant.ERROR_INVALID_HOSTNAME
+    request.assert_not_called()
 
 
 def test_fabric_polls_use_heuristic_then_latest_retry_after_success() -> None:

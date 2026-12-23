@@ -381,7 +381,7 @@ def _handle_fab_long_running_op(response: ApiResponse) -> ApiResponse:
         return response
 
     operation_uri = f"operations/{operation_id}"
-    hostname = urlparse(location_header).hostname or fab_constant.API_ENDPOINT_FABRIC
+    hostname = _get_fabric_location_hostname(location_header)
 
     return _poll_operation(
         audience="fabric",
@@ -391,6 +391,26 @@ def _handle_fab_long_running_op(response: ApiResponse) -> ApiResponse:
         check_status=True,
         hostname=hostname,
     )
+
+
+def _get_fabric_location_hostname(location_header: str) -> str:
+    hostname = urlparse(location_header).hostname
+    if hostname is None:
+        return fab_constant.API_ENDPOINT_FABRIC
+
+    hostname = hostname.rstrip(".").lower()
+    fabric_endpoint = fab_constant.API_ENDPOINT_FABRIC.rstrip(".").lower()
+    private_link_hostname = re.fullmatch(
+        rf"[0-9a-f]{{32}}\.z[0-9a-f]{{2}}\.w\.{re.escape(fabric_endpoint)}",
+        hostname,
+    )
+    if hostname != fabric_endpoint and private_link_hostname is None:
+        raise FabricCLIError(
+            ErrorMessages.Common.invalid_hostname("Fabric operation Location"),
+            fab_constant.ERROR_INVALID_HOSTNAME,
+        )
+
+    return hostname
 
 
 def _handle_azure_async_op(response: ApiResponse) -> ApiResponse:
@@ -506,9 +526,7 @@ def _fetch_operation_result(
     if "operations/" in uri:
         try:
             location_header = response.headers.get("Location", "")
-            hostname = (
-                urlparse(location_header).hostname or fab_constant.API_ENDPOINT_FABRIC
-            )
+            hostname = _get_fabric_location_hostname(location_header)
             args.uri = f"{uri}/result"
             args.method = "get"
             return do_request(args, hostname=hostname)
