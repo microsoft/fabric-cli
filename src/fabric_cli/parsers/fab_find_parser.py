@@ -67,6 +67,7 @@ def register_parser(subparsers: _SubParsersAction) -> None:
         "--params",
         metavar="",
         nargs="?",
+        const="",
         help="Server-side filters: type, item_type (owning item type), workspace (ID or full name where available), endorsement, label (sensitivity label ID). Combine with commas. Use = to include or != to exclude, e.g. type!=[Report,Notebook].",
     )
     params_arg.completer = complete_find_params

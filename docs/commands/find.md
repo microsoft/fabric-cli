@@ -11,7 +11,7 @@ fab find <query> [-P <params>] [-l] [-q <query>]
 **Parameters:**
 
 - `<query>`: Search display names and descriptions. Items and workspace apps also match the workspace name. Tables also match their path and column names and descriptions. A column match returns the containing table. Wrap a phrase in double quotes to match it exactly.
-- `-P, --params`: Filter results on the server. Use `=` to include any of the values in a list or `!=` to exclude all of them. Combine filters in one argument, for example `type=[Report,Notebook],workspace=Finance`. Results must satisfy every filter.
+- `-P, --params`: Filter results on the server. Use `=` to include any of the values in a list or `!=` to exclude all of them. Combine filters in one argument, for example `type=[Report,Notebook],workspace=Finance`. Results must satisfy every filter. If a filter value is empty, the command stops before searching.
 - `-l, --long`: Show one block of key-value pairs per result, including full names, IDs, and descriptions. Text output omits empty fields and uses the same layout on screen, in a pipe, or in a file.
 - `-q, --query`: Apply a JMESPath expression to the returned results. You can select IDs without `-l`.
 
@@ -19,7 +19,7 @@ fab find <query> [-P <params>] [-l] [-q <query>]
 
 | Parameter   | Description |
 |-------------|-------------|
-| `type` | Entry type, such as `Report`, `Table`, `Workspace`, or `WorkspaceApp`. `Dashboard` isn't searchable. |
+| `type` | Entry type, such as `Report`, `Table`, `Workspace`, or `WorkspaceApp`. |
 | `item_type` | Type of the item that owns an object. For example, `type=Table,item_type=Lakehouse` finds tables in lakehouses. Both `=` and `!=` return only objects. |
 | `workspace` | Containing workspace ID or full display name. The CLI treats GUIDs as IDs. Names are case-insensitive and can match multiple workspaces. |
 | `endorsement` | `Promoted`, `Certified`, `MasterData`, or `None` for entries without an endorsement. |

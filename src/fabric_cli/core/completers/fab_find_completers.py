@@ -36,25 +36,23 @@ _CATALOG_ITEMS = {item.value for item in ItemType} - {
 }
 
 
-def _type_names(key: str, exclude: bool) -> set[str]:
-    names = _CATALOG_ITEMS.copy()
-    if key == "type":
-        names.update(("Table", "Workspace", "WorkspaceApp"))
-    if not exclude:
-        names.discard(ItemType.DASHBOARD.value)
-    return names
+_ENTRY_TYPES = _CATALOG_ITEMS | {"Table", "Workspace", "WorkspaceApp"}
+
+
+def _type_names(key: str) -> set[str]:
+    return _ENTRY_TYPES if key == "type" else _CATALOG_ITEMS
 
 
 def complete_find_params(prefix: str, **kwargs: Any) -> list[str]:
     """Complete the current filter key or type without replacing prior filters."""
     match = re.search(
-        r"(?:^|,)\s*(item_type|type)(!?)=(\[(?:\s*\w+\s*,)*\s*)?(\w*)$",
+        r"(?:^|,)\s*(item_type|type)!?=(\[(?:\s*\w+\s*,)*\s*)?(\w*)$",
         prefix,
         re.IGNORECASE,
     )
     if match:
-        key, negated, bracket, partial = match.groups()
-        choices = _type_names(key.lower(), bool(negated))
+        key, bracket, partial = match.groups()
+        choices = _type_names(key.lower())
         suffix = "]" if bracket else ""
     else:
         partial = prefix.rsplit(",", 1)[-1].lstrip()
@@ -71,9 +69,9 @@ def complete_find_params(prefix: str, **kwargs: Any) -> list[str]:
     )
 
 
-def suggest_type(value: str, key: str, exclude: bool) -> str | None:
+def suggest_type(value: str, key: str) -> str | None:
     """Return a close spelling match only after a TypeNotFound response."""
-    names = {name.lower(): name for name in _type_names(key, exclude)}
+    names = {name.lower(): name for name in _type_names(key)}
     value = value.lower()
     if value in names or not value:
         return None

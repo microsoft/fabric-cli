@@ -16,7 +16,6 @@ from fabric_cli.core import fab_constant, fab_logger, fab_state_config
 from fabric_cli.core.completers.fab_find_completers import suggest_type
 from fabric_cli.core.fab_decorators import handle_exceptions, set_command_context
 from fabric_cli.core.fab_exceptions import FabricCLIError
-from fabric_cli.core.fab_types import ItemType
 from fabric_cli.errors import ErrorMessages
 from fabric_cli.utils import fab_jmespath as utils_jmespath
 from fabric_cli.utils import fab_ui as utils_ui
@@ -173,24 +172,31 @@ def _quote_filter_value(value: str) -> str:
 def _iter_filters(args: Namespace) -> Iterator[tuple[str, str, list[str]]]:
     """Yield filter keys, operators and values with the original value casing."""
     params_str = getattr(args, "params", None)
-    if not params_str:
+    if params_str is None or params_str == []:
         return
 
     # nargs="?" gives a string; nargs="*" gives a list (backward compat)
     if isinstance(params_str, list):
         params_str = ",".join(params_str)
 
-    params_dict = utils.get_dict_from_params(params_str, max_depth=1)
-
-    for key, value in params_dict.items():
-        # get_dict_from_params splits on first "=", so "type!=X" becomes key="type!", value="X"
-        clean_key = key.rstrip("!").lower()
-        operator = "ne" if key.endswith("!") else "eq"
-        if clean_key not in FILTER_PROPERTIES:
+    # Split before the next assignment so empty values survive validation and
+    # commas inside lists or workspace display names stay in the value.
+    for assignment in re.split(r",(?=\s*[\w.]+!?=)", params_str):
+        assignment = assignment.strip()
+        match = re.fullmatch(r"([\w.]+)(!?=)(.*)", assignment)
+        if not match:
             raise FabricCLIError(
-                ErrorMessages.Common.unsupported_parameter(key.rstrip("!")),
+                ErrorMessages.Common.invalid_parameter_format(assignment),
                 fab_constant.ERROR_INVALID_INPUT,
             )
+        key, op, value = match.groups()
+        clean_key = key.lower()
+        if clean_key not in FILTER_PROPERTIES:
+            raise FabricCLIError(
+                ErrorMessages.Common.unsupported_parameter(key),
+                fab_constant.ERROR_INVALID_INPUT,
+            )
+        operator = "ne" if op == "!=" else "eq"
         yield clean_key, operator, _split_param_values(clean_key, value)
 
 
@@ -198,15 +204,6 @@ def _build_filter_clauses(args: Namespace) -> list[str]:
     """Group each parameter's comparisons before joining filters with AND."""
     filters = []
     for clean_key, operator, values in _iter_filters(args):
-        if (
-            clean_key in ("type", "item_type")
-            and operator == "eq"
-            and any(v.lower() == ItemType.DASHBOARD.value.lower() for v in values)
-        ):
-            raise FabricCLIError(
-                ErrorMessages.Common.type_not_supported(ItemType.DASHBOARD.value),
-                fab_constant.ERROR_UNSUPPORTED_ITEM_TYPE,
-            )
         comparisons = []
         for v in values:
             prop = FILTER_PROPERTIES[clean_key]
@@ -225,6 +222,11 @@ def _split_param_values(key: str, value: str) -> list[str]:
     value = (value or "").strip()
     if value.startswith("[") and value.endswith("]"):
         values = [v.strip() for v in value[1:-1].split(",") if v.strip()]
+    elif key != "workspace" and any(char in value for char in "[],"):
+        raise FabricCLIError(
+            ErrorMessages.Common.invalid_parameter_format(f"{key}={value}"),
+            fab_constant.ERROR_INVALID_INPUT,
+        )
     else:
         values = [value] if value else []
     if not values:
@@ -237,13 +239,13 @@ def _split_param_values(key: str, value: str) -> list[str]:
 
 def _type_error_message(args: Namespace, message: str) -> str:
     """Suggest a correction only for the type the service rejected."""
-    for key, operator, values in _iter_filters(args):
+    for key, _, values in _iter_filters(args):
         if key not in ("type", "item_type"):
             continue
         for value in values:
             if _quote_filter_value(value) not in message:
                 continue
-            suggestion = suggest_type(value, key, operator == "ne")
+            suggestion = suggest_type(value, key)
             if suggestion:
                 return ErrorMessages.Find.type_suggestion(message, suggestion)
     return message

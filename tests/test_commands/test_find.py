@@ -214,17 +214,16 @@ class TestFindE2E:
             str(c) for c in mock_print_grey.call_args_list
         )
 
-    def test_find_unsupported_type_failure(
+    def test_find_empty_workspace_failure(
         self,
         cli_executor: CLIExecutor,
-        mock_questionary_print,
         mock_fab_ui_print_error,
-    ):
-        """Search with unsupported type shows error."""
-        cli_executor.exec_command("find 'data' -P type=Dashboard")
+    ) -> None:
+        """An unset workspace must not turn a scoped search into a global one."""
+        cli_executor.exec_command("find 'data' -P 'type=Table,workspace='")
 
-        error_output = str(mock_fab_ui_print_error.call_args_list)
-        assert ErrorMessages.Common.type_not_supported("Dashboard") in error_output
+        error = mock_fab_ui_print_error.call_args.args[0]
+        assert ErrorMessages.Find.empty_filter_value("workspace") in str(error)
 
     def test_find_invalid_param_format_failure(
         self,
@@ -522,7 +521,17 @@ class TestFindFilters:
         ("params", "expected"),
         [
             ("type=[Report,Notebook,]", "(Type eq 'Report' or Type eq 'Notebook')"),
+            ("type=Dashboard", "Type eq 'Dashboard'"),
+            ("item_type=dashboard", "Hierarchy/Item/Type eq 'dashboard'"),
+            (
+                "type=[KQLDashboard,dAsHbOaRd]",
+                "(Type eq 'KQLDashboard' or Type eq 'dAsHbOaRd')",
+            ),
             ("type!=DASHBOARD", "Type ne 'DASHBOARD'"),
+            (
+                "workspace=Sales, East [Dev], type=Report",
+                "Hierarchy/Workspace/DisplayName eq 'Sales, East [Dev]' and Type eq 'Report'",
+            ),
             (
                 "type=table,item_type!=[lakehouse,SemanticModel]",
                 "Type eq 'table' and (Hierarchy/Item/Type ne 'lakehouse' and "
@@ -547,16 +556,28 @@ class TestFindFilters:
         assert _build_search_payload(args, False)["filter"] == expected
 
     @pytest.mark.parametrize(
-        "params", ["type=[KQLDashboard,dAsHbOaRd]", "item_type=dashboard"]
+        ("params", "key"),
+        [
+            ("workspace=,type=Table", "workspace"),
+            ("type=Table,workspace=,endorsement=None", "workspace"),
+            ("type=Table, workspace!=  ", "workspace"),
+            ("type=Report,label=", "label"),
+            ("type=Report,endorsement=", "endorsement"),
+            ("type=Table,item_type=", "item_type"),
+            ("type=,type=Report", "type"),
+            ("type=Table,workspace=[]", "workspace"),
+        ],
     )
-    def test_reject_dashboard_inclusion(self, params: str) -> None:
+    def test_reject_empty_filter_value(self, params: str, key: str) -> None:
         args = Namespace(search_text="sales", params=params)
-        with pytest.raises(FabricCLIError, match="Dashboard"):
+        with pytest.raises(FabricCLIError) as exc:
             _build_search_payload(args, False)
+        assert ErrorMessages.Find.empty_filter_value(key) in str(exc.value)
 
-    def test_empty_workspace_list_does_not_broaden_search(self) -> None:
-        args = Namespace(search_text="sales", params="type=Table,workspace=[]")
-        with pytest.raises(FabricCLIError, match="workspace"):
+    @pytest.mark.parametrize("params", ["bad,type=Table", "type=Table,broken", ""])
+    def test_reject_incomplete_filter_syntax(self, params: str) -> None:
+        args = Namespace(search_text="sales", params=params)
+        with pytest.raises(FabricCLIError, match="Invalid parameter format"):
             _build_search_payload(args, False)
 
     def test_object_with_non_schema_parent_keeps_owning_item(self) -> None:

@@ -24,7 +24,7 @@ def test_shell_completes_documented_type_after_another_filter() -> None:
 def test_type_suggestions_distinguish_entries_owners_and_exclusions() -> None:
     assert "type=WorkspaceApp" in complete_find_params("type=Work")
     assert not complete_find_params("item_type=Work")
-    assert not complete_find_params("type=Dash")
+    assert complete_find_params("type=Dash") == ["type=Dashboard"]
     assert complete_find_params("type!=Dash") == ["type!=Dashboard"]
     assert complete_find_params("type=KQLDas") == ["type=KQLDashboard"]
 
