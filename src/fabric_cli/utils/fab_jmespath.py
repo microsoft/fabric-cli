@@ -20,19 +20,23 @@ def search(
     if not expression:
         max_depth = float("inf") if deep_traversal else 4
         return _get_json_paths(data, max_depth=max_depth)
-    else:
-        try:
-            if "." == expression:
-                return data
-            result = jmespath.search(expression, data, options=None)
-            if isinstance(result, (dict, list)):
-                return result
-            return str(result)
-        except Exception as e:
-            raise FabricCLIError(
-                ErrorMessages.Common.invalid_jmespath_query(),
-                fab_constant.ERROR_INVALID_INPUT,
-            )
+    if expression == ".":
+        return data
+    result = evaluate(data, expression)
+    return result if isinstance(result, (dict, list)) else str(result)
+
+
+def evaluate(data: Any, expression: str) -> Any:
+    """Evaluate a query without converting scalar values to strings."""
+    if expression == ".":
+        return data
+    try:
+        return jmespath.search(expression, data, options=None)
+    except Exception as exc:
+        raise FabricCLIError(
+            ErrorMessages.Common.invalid_jmespath_query(),
+            fab_constant.ERROR_INVALID_INPUT,
+        ) from exc
 
 
 def replace(data: Any, expression: Any, new_value: Any) -> Any:

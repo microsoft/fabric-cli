@@ -19,7 +19,6 @@ from fabric_cli.core.fab_exceptions import FabricCLIError
 from fabric_cli.errors import ErrorMessages
 from fabric_cli.utils import fab_jmespath as utils_jmespath
 from fabric_cli.utils import fab_ui as utils_ui
-from fabric_cli.utils import fab_util as utils
 
 _GUID_PATTERN = re.compile(
     r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
@@ -30,8 +29,9 @@ _GUID_PATTERN = re.compile(
 @set_command_context()
 def find_command(args: Namespace) -> None:
     """Search the OneLake catalog for entries, including objects inside items."""
-    if args.query:
-        args.query = utils.process_nargs(args.query)
+    if isinstance(args.query, list):
+        # The shell already removed the outer quotes. Literal quotes belong to JMESPath.
+        args.query = " ".join(args.query)
 
     is_interactive = (
         getattr(args, "fab_mode", None) == fab_constant.FAB_MODE_INTERACTIVE
@@ -81,9 +81,15 @@ def _print_search_summary(count: int, has_more_pages: bool = False) -> None:
     utils_ui.print_grey("")
 
 
+def _display_empty_results(args: Namespace) -> None:
+    """Emit an empty result array for JSON and keep the text status on stderr."""
+    utils_ui.print_grey("No items found.")
+    utils_ui.print_output_format(args, data=[])
+
+
 def _display_page(
     args: Namespace,
-    display_items: list[dict],
+    display_items: list[Any],
     use_key_values: bool,
     has_more_pages: bool,
     total_count: int,
@@ -91,7 +97,8 @@ def _display_page(
     """Display a page of results, returning the updated total count."""
     if display_items:
         total_count += len(display_items)
-        _print_search_summary(total_count, has_more_pages)
+        if isinstance(display_items[0], dict):
+            _print_search_summary(total_count, has_more_pages)
         _display_items(args, display_items, use_key_values)
     return total_count
 
@@ -126,7 +133,7 @@ def _find_interactive(args: Namespace, payload: dict[str, Any]) -> None:
         )
 
     if total_count == 0:
-        utils_ui.print_grey("No items found.")
+        _display_empty_results(args)
 
 
 def _find_commandline(args: Namespace, payload: dict[str, Any]) -> None:
@@ -140,16 +147,11 @@ def _find_commandline(args: Namespace, payload: dict[str, Any]) -> None:
         items, continuation_token = _fetch_results(args, payload)
         all_items.extend(items)
 
-    if not all_items:
-        utils_ui.print_grey("No items found.")
-        return
-
     display_items, use_key_values = _prepare_display_items(args, all_items)
     if not display_items:
-        utils_ui.print_grey("No items found.")
+        _display_empty_results(args)
         return
-    _print_search_summary(len(display_items))
-    _display_items(args, display_items, use_key_values)
+    _display_page(args, display_items, use_key_values, False, 0)
 
 
 def _build_search_payload(args: Namespace, is_interactive: bool) -> dict[str, Any]:
@@ -171,17 +173,15 @@ def _quote_filter_value(value: str) -> str:
 
 def _iter_filters(args: Namespace) -> Iterator[tuple[str, str, list[str]]]:
     """Yield filter keys, operators and values with the original value casing."""
-    params_str = getattr(args, "params", None)
-    if params_str is None or params_str == []:
-        return
-
-    # nargs="?" gives a string; nargs="*" gives a list (backward compat)
-    if isinstance(params_str, list):
-        params_str = ",".join(params_str)
+    params = getattr(args, "params", None)
+    groups = [params] if isinstance(params, str) else params or []
 
     # Split before the next assignment so empty values survive validation and
     # commas inside lists or workspace display names stay in the value.
-    for assignment in re.split(r",(?=\s*[\w.]+!?=)", params_str):
+    assignments = (
+        part for group in groups for part in re.split(r",(?=\s*[\w.]+!?=)", group)
+    )
+    for assignment in assignments:
         assignment = assignment.strip()
         match = re.fullmatch(r"([\w.]+)(!?=)(.*)", assignment)
         if not match:
@@ -311,7 +311,9 @@ def _get_workspace_app(item: dict) -> str | None:
     return app.get("displayName") or app.get("id")
 
 
-def _prepare_display_items(args: Namespace, items: list[dict]) -> tuple[list, bool]:
+def _prepare_display_items(
+    args: Namespace, items: list[dict]
+) -> tuple[list[Any], bool]:
     """Return search results and whether to render them as key-value blocks."""
     show_details = getattr(args, "long", False)
     has_descriptions = any(item.get("description") for item in items)
@@ -355,12 +357,14 @@ def _prepare_display_items(args: Namespace, items: list[dict]) -> tuple[list, bo
         display_items.append(entry)
 
     if getattr(args, "query", None):
-        query_result = utils_jmespath.search(display_items, args.query)
-        if not isinstance(query_result, list) or not query_result:
+        query_result = utils_jmespath.evaluate(display_items, args.query)
+        if query_result is None:
             return [], False
+        if not isinstance(query_result, list):
+            query_result = [query_result]
         # Filters retain the source rows. Projections own their field names and
         # may return scalar values, so leave their layout to the normal renderer.
-        if not any(query_result[0] is row for row in display_items):
+        if not query_result or not any(query_result[0] is row for row in display_items):
             return query_result, False
         display_items = query_result
 
@@ -387,7 +391,7 @@ def _prepare_display_items(args: Namespace, items: list[dict]) -> tuple[list, bo
 
 def _display_items(
     args: Namespace,
-    display_items: list[dict],
+    display_items: list[Any],
     use_key_values: bool,
 ) -> None:
     """Show a compact table or one detailed block per result."""

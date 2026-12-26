@@ -42,10 +42,12 @@ def register_parser(subparsers: _SubParsersAction) -> None:
         "$ find 'sales' -P endorsement=[Certified,Promoted]\n",
         "# find workspace apps with a specific sensitivity label",
         "$ find 'sales' -P type=WorkspaceApp,label=44444444-4444-4444-4444-444444444444 -l\n",
-        "# combine filters",
-        "$ find 'finance' -P type=[Warehouse,Lakehouse],workspace=Finance -l\n",
+        "# combine filters with repeated -P flags",
+        "$ find 'finance' -P type=[Warehouse,Lakehouse] -P workspace=Finance -l\n",
         "# filter results client-side with JMESPath",
         "$ find 'sales' -q \"[?type=='Report']\"\n",
+        "# count matches (per page in the interactive shell)",
+        "$ find 'sales' -q \"length(@)\"\n",
         "# get the workspace and owning item IDs for each table",
         "$ find 'sales' -P type=Table -q \"[].{name: name, item_id: item_id, workspace_id: workspace_id}\"",
     ]
@@ -66,9 +68,10 @@ def register_parser(subparsers: _SubParsersAction) -> None:
         "-P",
         "--params",
         metavar="",
+        action="append",
         nargs="?",
         const="",
-        help="Server-side filters: type, item_type (owning item type), workspace (ID or full name where available), endorsement, label (sensitivity label ID). Combine with commas. Use = to include or != to exclude, e.g. type!=[Report,Notebook].",
+        help="Server-side filters: type, item_type (owning item type), workspace (ID or full name where available), endorsement, label (sensitivity label ID). Repeat -P or separate filters with commas. All filters must match. Use = to include or != to exclude, e.g. type!=[Report,Notebook].",
     )
     params_arg.completer = complete_find_params
     parser.add_argument(
@@ -81,7 +84,7 @@ def register_parser(subparsers: _SubParsersAction) -> None:
         "-q",
         "--query",
         nargs="+",
-        help="Apply a JMESPath query to the returned results. You can select IDs without -l.",
+        help="Apply a JMESPath query to the returned results. You can select IDs without -l. Explicit projections control the output layout even with -l.",
     )
 
     parser.usage = f"{utils_error_parser.get_usage_prog(parser)}"

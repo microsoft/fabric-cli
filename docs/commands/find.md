@@ -5,15 +5,16 @@ Search the OneLake catalog for workspaces, workspace apps, items, and objects in
 **Usage:**
 
 ```
-fab find <query> [-P <params>] [-l] [-q <query>]
+fab find <query> [-P <params>]... [-l] [-q <jmespath>] [--json]
 ```
 
 **Parameters:**
 
 - `<query>`: Search display names and descriptions. Items and workspace apps also match the workspace name. Tables also match their path and column names and descriptions. A column match returns the containing table. Wrap a phrase in double quotes to match it exactly.
-- `-P, --params`: Filter results on the server. Use `=` to include any of the values in a list or `!=` to exclude all of them. Combine filters in one argument, for example `type=[Report,Notebook],workspace=Finance`. Results must satisfy every filter. If a filter value is empty, the command stops before searching.
+- `-P, --params`: Filter results on the server. Repeat `-P` or separate filters with commas. Results must satisfy every filter, even if you repeat a key. Use `type=[Report,Notebook]` to match either type or `type!=[Report,Notebook]` to exclude both. An empty assignment stops the search before the CLI sends a request.
 - `-l, --long`: Show one block of key-value pairs per result, including full names, IDs, and descriptions. Text output omits empty fields and uses the same layout on screen, in a pipe, or in a file.
-- `-q, --query`: Apply a JMESPath expression to the returned results. You can select IDs without `-l`.
+- `-q, --query`: Apply a JMESPath expression to the results. Filtering whole results keeps the selected layout. If you select fields or compute a value, the query controls the layout. Use `-l` to make detailed fields available to the query.
+- `--json`: Return an array in `result.data`. A single object or scalar becomes a one-element array. No matches or a null query result produce `[]`.
 
 **Supported filter parameters:**
 
@@ -61,8 +62,17 @@ fab find 'sales' -P endorsement=[Certified,Promoted]
 # find workspace apps with a specific sensitivity label
 fab find 'sales' -P type=WorkspaceApp,label=44444444-4444-4444-4444-444444444444 -l
 
-# combine filters
-fab find 'finance' -P type=[Warehouse,Lakehouse],workspace=Finance -l
+# require both filters, just like -P type=Table,workspace=Finance
+fab find sales -P workspace=Finance -P type=Table
+
+# count matches, including zero
+fab find sales --json -q "length(@)"
+
+# select the first result
+fab find sales --json -q "[0]"
+
+# show only the selected columns, using a detailed field
+fab find sales -l -q "[].{title:name, trust:endorsement}"
 
 # select the IDs needed to work with each table's owning item in a script
 fab find 'sales' -P type=Table --json -q "[].{name: name, item_id: item_id, workspace_id: workspace_id}"
@@ -77,5 +87,5 @@ fab find 'sales' -P type=Table --json -q "[].{name: name, item_id: item_id, work
 - With `-l`, an object nested inside another object includes `parent_type`, `parent_name`, and `parent_id`. For example, a table in the `dbo` schema has `parent_type` set to `Schema` and `parent_name` set to `dbo`. If the owning item is the direct parent, the CLI omits these fields.
 - With `-l`, items and workspace apps can include `endorsement` and `sensitivity_label`. Items published through an app can also include `workspace_app`. Objects don't inherit these fields.
 - New workspaces and items can take a few minutes to appear. Tables can take hours, and coverage varies by item type. If you can't find a table, check its owning item's metadata.
-- In interactive mode (`fab` shell), results are paged 30 at a time with "Press Enter to continue..." prompts.
-- In command-line mode (`fab find ...`), all results are fetched by paginating through the full result set.
+- In the interactive `fab` shell, `find` requests 30 results per page and applies `-q` to each page. A count such as `length(@)` counts that page only.
+- In command-line mode (`fab find ...`), the CLI fetches all pages before applying `-q` once. If the search returns no entries, `-q "length(@)" --json` returns `[0]` in `result.data`.

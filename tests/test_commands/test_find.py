@@ -13,8 +13,10 @@ from fabric_cli.commands.find.fab_find import (
     _build_search_payload,
     _display_items,
     _prepare_display_items,
+    find_command,
 )
 from fabric_cli.core.fab_exceptions import FabricCLIError
+from fabric_cli.core.fab_parser_setup import create_parser_and_subparsers
 from fabric_cli.core.fab_types import ItemType
 from fabric_cli.errors import ErrorMessages
 from tests.test_commands.commands_parser import CLIExecutor
@@ -164,11 +166,15 @@ class TestFindE2E:
         mock_questionary_print,
         mock_print_grey,
     ):
-        """Search for nonexistent term shows 'No items found'."""
-        cli_executor.exec_command("find 'xyznonexistent98765zzz'")
+        """Empty JSON searches still emit a parseable success result."""
+        cli_executor.exec_command("find 'xyznonexistent98765zzz' --json")
 
         grey_output = " ".join(str(c) for c in mock_print_grey.call_args_list)
         assert "No items found" in grey_output
+        assert [
+            json.loads(c.args[0])["result"]["data"]
+            for c in mock_questionary_print.call_args_list
+        ] == [[]]
 
     def test_find_with_ne_filter_success(
         self,
@@ -434,6 +440,31 @@ class TestFindPagination:
         if vcr_mode == "all":
             pytest.skip("Synthetic cassettes — not recordable")
 
+    def test_find_empty_commandline_count_success(
+        self, mock_questionary_print, mock_print_grey
+    ) -> None:
+        """A count over empty input is a single numeric value, not one matched item."""
+        parser, _ = create_parser_and_subparsers()
+        args = parser.parse_args(["find", "missing", "--json", "-q", "length(@)"])
+        args.command_path = "find"
+        find_command(args)
+        output = [
+            json.loads(call.args[0]) for call in mock_questionary_print.call_args_list
+        ]
+        assert [result["result"]["data"] for result in output] == [[0]]
+        assert "1 item found" not in str(mock_print_grey.call_args_list)
+
+    def test_find_boolean_comparison_success(
+        self, cli_executor: CLIExecutor, mock_questionary_print, mock_print_grey
+    ) -> None:
+        """Preserve the closing quote on a JMESPath literal at the end of -q."""
+        cli_executor.exec_command("""find sales --json -q "[0].type == 'Notebook'" """)
+        output = [
+            json.loads(call.args[0]) for call in mock_questionary_print.call_args_list
+        ]
+        assert len(output) == 1
+        assert output[0]["result"]["data"][0] is False
+
     def test_find_single_page_no_prompt_success(
         self,
         cli_executor: CLIExecutor,
@@ -484,10 +515,16 @@ class TestFindPagination:
             "builtins.input", lambda *a: (_ for _ in ()).throw(EOFError)
         )
 
-        cli_executor.exec_command("""find 'jmespathempty' -q "[?type=='Lakehouse']" """)
+        cli_executor.exec_command(
+            """find 'jmespathempty' --output_format json -q "[?type=='Lakehouse']" """
+        )
 
         grey_output = " ".join(str(c) for c in mock_print_grey.call_args_list)
         assert "No items found" in grey_output
+        assert [
+            json.loads(c.args[0])["result"]["data"]
+            for c in mock_questionary_print.call_args_list
+        ] == [[]]
 
     def test_find_jmespath_skips_empty_page_success(
         self,
@@ -516,6 +553,40 @@ class TestFindPagination:
 
 class TestFindFilters:
     """Filter grouping and output projection without API calls."""
+
+    def test_repeated_params_preserve_scope_and_grouping(self) -> None:
+        parser, _ = create_parser_and_subparsers()
+        args = parser.parse_args(
+            [
+                "find",
+                "sales",
+                "-P",
+                "workspace=Finance",
+                "--params",
+                "type=[Table,Report],endorsement!=None",
+                "-P",
+                "type!=Notebook",
+            ]
+        )
+        assert _build_search_payload(args, False)["filter"] == (
+            "Hierarchy/Workspace/DisplayName eq 'Finance' and "
+            "(Type eq 'Table' or Type eq 'Report') and Endorsement ne 'None' "
+            "and Type ne 'Notebook'"
+        )
+
+    @pytest.mark.parametrize(
+        "flags",
+        [
+            ["-P", "workspace=", "-P", "type=Table"],
+            ["-P", "workspace=Finance", "--params"],
+            ["--params", "workspace=Finance", "-P", "", "-P", "type=Report"],
+        ],
+    )
+    def test_repeated_params_never_drop_empty_filters(self, flags: list[str]) -> None:
+        parser, _ = create_parser_and_subparsers()
+        args = parser.parse_args(["find", "sales", *flags])
+        with pytest.raises(FabricCLIError):
+            _build_search_payload(args, False)
 
     @pytest.mark.parametrize(
         ("params", "expected"),
@@ -690,6 +761,62 @@ class TestFindFilters:
         }
         rows, _ = _prepare_display_items(args, [table])
         assert rows == [{"table": "table-id", "owner": "item-id", "ws": "workspace-id"}]
+
+    @pytest.mark.parametrize(
+        ("query", "expected"),
+        [
+            ("length(@)", [1]),
+            ("length([?type=='Table'])", [0]),
+            ("[0].id", ["report-id"]),
+            ("[0].type == 'Table'", [False]),
+            ("[0].{report:name}", [{"report": "Sales"}]),
+            (
+                "[0]",
+                [
+                    {
+                        "name": "Sales",
+                        "type": "Report",
+                        "workspace": "Finance",
+                        "id": "report-id",
+                        "workspace_id": "ws-id",
+                    }
+                ],
+            ),
+            ("[1]", []),
+        ],
+    )
+    def test_query_json_preserves_result_types(
+        self, query: str, expected: list, mock_questionary_print, mock_print_grey
+    ) -> None:
+        args = Namespace(command="find", query=query, output_format="json")
+        report = {
+            "id": "report-id",
+            "type": "Report",
+            "displayName": "Sales",
+            "hierarchy": {"workspace": {"displayName": "Finance", "id": "ws-id"}},
+        }
+        _display_items(args, *_prepare_display_items(args, [report]))
+        data = json.loads(mock_questionary_print.call_args.args[0])["result"]["data"]
+        assert json.dumps(data) == json.dumps(expected)
+
+    def test_explicit_projection_overrides_long_layout(
+        self, mock_questionary_print
+    ) -> None:
+        args = Namespace(
+            command="find",
+            long=True,
+            output_format="text",
+            query="[].{title:name, trust:endorsement}",
+        )
+        report = {
+            "displayName": "Sales",
+            "type": "Report",
+            "endorsement": {"status": "Certified"},
+        }
+        _display_items(args, *_prepare_display_items(args, [report]))
+        lines = [call.args[0] for call in mock_questionary_print.call_args_list]
+        assert lines[0].split() == ["title", "trust"]
+        assert lines[2].split() == ["Sales", "Certified"]
 
     def test_compact_query_can_repeat_a_result(self) -> None:
         args = Namespace(query="[[0], [0]]", output_format="text")
