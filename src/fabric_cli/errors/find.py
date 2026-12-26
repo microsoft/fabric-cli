@@ -4,8 +4,12 @@
 
 class FindErrors:
     @staticmethod
-    def unrecognized_type(type_name: str, hint: str) -> str:
-        return f"'{type_name}' isn't a recognized item type.{hint}"
+    def empty_filter_value(key: str) -> str:
+        return f"Specify a nonempty value for '{key}'."
+
+    @staticmethod
+    def type_suggestion(message: str, suggestion: str) -> str:
+        return f"{message} Did you mean '{suggestion}'?"
 
     @staticmethod
     def search_failed(message: str) -> str:

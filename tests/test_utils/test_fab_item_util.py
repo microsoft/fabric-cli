@@ -327,5 +327,5 @@ def test_find_build_search_payload_agent_types_success() -> None:
     assert payload == {
         "search": "agent",
         "pageSize": 1000,
-        "filter": "(Type eq 'DataAgent' or Type eq 'OperationsAgent')",
+        "filter": "(Type eq 'dataagent' or Type eq 'operationsagent')",
     }

@@ -4,40 +4,33 @@
 """Find command for searching the OneLake catalog."""
 
 import json
-import os
+import re
 from argparse import Namespace
+from collections.abc import Iterator
 from typing import Any
 
-import yaml
-
 from fabric_cli.client import fab_api_catalog as catalog_api
-from fabric_cli.core import fab_constant, fab_logger
+from fabric_cli.client.fab_api_types import ApiResponse
+from fabric_cli.commands.find import FILTER_PROPERTIES
+from fabric_cli.core import fab_constant, fab_logger, fab_state_config
+from fabric_cli.core.completers.fab_find_completers import suggest_type
 from fabric_cli.core.fab_decorators import handle_exceptions, set_command_context
 from fabric_cli.core.fab_exceptions import FabricCLIError
+from fabric_cli.core.fab_types import ItemType
 from fabric_cli.errors import ErrorMessages
 from fabric_cli.utils import fab_jmespath as utils_jmespath
 from fabric_cli.utils import fab_ui as utils_ui
 from fabric_cli.utils import fab_util as utils
 
-
-def _load_type_config() -> dict[str, list[str]]:
-    """Load item type definitions from type_supported.yaml."""
-    yaml_path = os.path.join(
-        os.path.dirname(os.path.abspath(__file__)), "type_supported.yaml"
-    )
-    with open(yaml_path, "r", encoding="utf-8") as f:
-        return yaml.safe_load(f)
-
-
-_TYPE_CONFIG = _load_type_config()
-ALL_ITEM_TYPES = _TYPE_CONFIG["supported"] + _TYPE_CONFIG["unsupported"]
-UNSUPPORTED_ITEM_TYPES = _TYPE_CONFIG["unsupported"]
+_GUID_PATTERN = re.compile(
+    r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+)
 
 
 @handle_exceptions()
 @set_command_context()
 def find_command(args: Namespace) -> None:
-    """Search the OneLake catalog for items."""
+    """Search the OneLake catalog for entries, including objects inside items."""
     if args.query:
         args.query = utils.process_nargs(args.query)
 
@@ -66,7 +59,7 @@ def _fetch_results(
         FabricCLIError: On API error or invalid response body.
     """
     response = catalog_api.search(args, payload)
-    results = _parse_response(response)
+    results = _parse_response(response, args)
 
     items = results.get("value", [])
     continuation_token = results.get("continuationToken", "") or None
@@ -81,7 +74,9 @@ def _next_page_payload(token: str, current: dict[str, Any]) -> dict[str, Any]:
 def _print_search_summary(count: int, has_more_pages: bool = False) -> None:
     """Print the search result summary line."""
     label = "item" if count == 1 else "items"
-    count_msg = f"{count} {label} found" + (" (more available)" if has_more_pages else "")
+    count_msg = f"{count} {label} found" + (
+        " (more available)" if has_more_pages else ""
+    )
     utils_ui.print_grey("")
     utils_ui.print_grey(count_msg)
     utils_ui.print_grey("")
@@ -90,7 +85,7 @@ def _print_search_summary(count: int, has_more_pages: bool = False) -> None:
 def _display_page(
     args: Namespace,
     display_items: list[dict],
-    truncate_cols: list[str] | None,
+    use_key_values: bool,
     has_more_pages: bool,
     total_count: int,
 ) -> int:
@@ -98,7 +93,7 @@ def _display_page(
     if display_items:
         total_count += len(display_items)
         _print_search_summary(total_count, has_more_pages)
-        _display_items(args, display_items, truncate_cols)
+        _display_items(args, display_items, use_key_values)
     return total_count
 
 
@@ -106,9 +101,9 @@ def _find_interactive(args: Namespace, payload: dict[str, Any]) -> None:
     """Fetch and display results page by page, prompting between pages."""
     total_count = 0
     items, continuation_token = _fetch_results(args, payload)
-    display_items, truncate_cols = _prepare_display_items(args, items)
+    display_items, use_key_values = _prepare_display_items(args, items)
     total_count = _display_page(
-        args, display_items, truncate_cols, continuation_token is not None, total_count
+        args, display_items, use_key_values, continuation_token is not None, total_count
     )
 
     while continuation_token is not None:
@@ -122,9 +117,13 @@ def _find_interactive(args: Namespace, payload: dict[str, Any]) -> None:
 
         payload = _next_page_payload(continuation_token, payload)
         items, continuation_token = _fetch_results(args, payload)
-        display_items, truncate_cols = _prepare_display_items(args, items)
+        display_items, use_key_values = _prepare_display_items(args, items)
         total_count = _display_page(
-            args, display_items, truncate_cols, continuation_token is not None, total_count
+            args,
+            display_items,
+            use_key_values,
+            continuation_token is not None,
+            total_count,
         )
 
     if total_count == 0:
@@ -146,12 +145,12 @@ def _find_commandline(args: Namespace, payload: dict[str, Any]) -> None:
         utils_ui.print_grey("No items found.")
         return
 
-    display_items, truncate_cols = _prepare_display_items(args, all_items)
+    display_items, use_key_values = _prepare_display_items(args, all_items)
     if not display_items:
         utils_ui.print_grey("No items found.")
         return
     _print_search_summary(len(display_items))
-    _display_items(args, display_items, truncate_cols)
+    _display_items(args, display_items, use_key_values)
 
 
 def _build_search_payload(args: Namespace, is_interactive: bool) -> dict[str, Any]:
@@ -159,33 +158,23 @@ def _build_search_payload(args: Namespace, is_interactive: bool) -> dict[str, An
     request: dict[str, Any] = {"search": args.search_text}
     request["pageSize"] = 30 if is_interactive else 1000
 
-    type_filter = _parse_type_from_params(args)
-    if type_filter:
-        op = type_filter["operator"]
-        types = type_filter["values"]
-        joiner = " or " if op == "eq" else " and "
-        clauses = [f"Type {op} '{t}'" for t in types]
-        request["filter"] = (
-            f"({joiner.join(clauses)})" if len(clauses) > 1 else clauses[0]
-        )
+    clauses = _build_filter_clauses(args)
+    if clauses:
+        request["filter"] = " and ".join(clauses)
 
     return request
 
 
-def _parse_type_from_params(args: Namespace) -> dict[str, Any] | None:
-    """Extract and validate item types from -P params.
+def _quote_filter_value(value: str) -> str:
+    """Quote a filter value as an OData string literal."""
+    return "'" + value.replace("'", "''") + "'"
 
-    Supports:
-        -P type=Report              → eq single
-        -P type=[Report,Lakehouse]  → eq multiple (or)
-        -P type!=Dashboard          → ne single
-        -P type!=[Dashboard,Report] → ne multiple (and)
 
-    Returns dict with 'operator' ('eq' or 'ne') and 'values' list, or None.
-    """
+def _iter_filters(args: Namespace) -> Iterator[tuple[str, str, list[str]]]:
+    """Yield filter keys, operators and values with the original value casing."""
     params_str = getattr(args, "params", None)
     if not params_str:
-        return None
+        return
 
     # nargs="?" gives a string; nargs="*" gives a list (backward compat)
     if isinstance(params_str, list):
@@ -193,70 +182,74 @@ def _parse_type_from_params(args: Namespace) -> dict[str, Any] | None:
 
     params_dict = utils.get_dict_from_params(params_str, max_depth=1)
 
-    # Check for type key (with or without ! for ne operator)
-    type_value = None
-    operator = "eq"
     for key, value in params_dict.items():
         # get_dict_from_params splits on first "=", so "type!=X" becomes key="type!", value="X"
-        clean_key = key.rstrip("!")
-        is_ne = key.endswith("!")
-
-        if clean_key.lower() == "type":
-            type_value = value
-            operator = "ne" if is_ne else "eq"
-        else:
+        clean_key = key.rstrip("!").lower()
+        operator = "ne" if key.endswith("!") else "eq"
+        if clean_key not in FILTER_PROPERTIES:
             raise FabricCLIError(
-                ErrorMessages.Common.unsupported_parameter(clean_key),
+                ErrorMessages.Common.unsupported_parameter(key.rstrip("!")),
                 fab_constant.ERROR_INVALID_INPUT,
             )
+        yield clean_key, operator, _split_param_values(clean_key, value)
 
-    if not type_value:
-        return None
 
-    # Parse bracket syntax: [val1,val2] or plain: val1
-    if type_value.startswith("[") and type_value.endswith("]"):
-        inner = type_value[1:-1]
-        types = [t.strip() for t in inner.split(",") if t.strip()]
-        if not types:
+def _build_filter_clauses(args: Namespace) -> list[str]:
+    """Group each parameter's comparisons before joining filters with AND."""
+    filters = []
+    for clean_key, operator, values in _iter_filters(args):
+        if (
+            clean_key in ("type", "item_type")
+            and operator == "eq"
+            and any(v.lower() == ItemType.DASHBOARD.value.lower() for v in values)
+        ):
             raise FabricCLIError(
-                ErrorMessages.Find.unrecognized_type(
-                    "[]", " Specify at least one item type."
-                ),
-                fab_constant.ERROR_INVALID_INPUT,
-            )
-    else:
-        types = [type_value.strip()]
-
-    all_types_lower = {t.lower(): t for t in ALL_ITEM_TYPES}
-    unsupported_lower = {t.lower() for t in UNSUPPORTED_ITEM_TYPES}
-    normalized = []
-    for t in types:
-        t_lower = t.lower()
-        if t_lower in unsupported_lower and operator == "eq":
-            canonical = all_types_lower.get(t_lower, t)
-            raise FabricCLIError(
-                ErrorMessages.Common.type_not_supported(canonical),
+                ErrorMessages.Common.type_not_supported(ItemType.DASHBOARD.value),
                 fab_constant.ERROR_UNSUPPORTED_ITEM_TYPE,
             )
-        if t_lower not in all_types_lower:
-            close = [
-                v for k, v in all_types_lower.items() if t_lower in k or k in t_lower
-            ]
-            hint = (
-                f" Did you mean [{','.join(close)}]?"
-                if close
-                else " Run 'find --help' to see examples."
-            )
-            raise FabricCLIError(
-                ErrorMessages.Find.unrecognized_type(t, hint),
-                fab_constant.ERROR_INVALID_ITEM_TYPE,
-            )
-        normalized.append(all_types_lower[t_lower])
+        comparisons = []
+        for v in values:
+            prop = FILTER_PROPERTIES[clean_key]
+            if clean_key == "workspace" and _GUID_PATTERN.fullmatch(v):
+                prop = "Hierarchy/Workspace/Id"
+            comparisons.append(f"{prop} {operator} {_quote_filter_value(v)}")
+        joiner = " or " if operator == "eq" else " and "
+        clause = joiner.join(comparisons)
+        filters.append(f"({clause})" if len(comparisons) > 1 else clause)
 
-    return {"operator": operator, "values": normalized}
+    return filters
 
 
-def _parse_response(response) -> dict:
+def _split_param_values(key: str, value: str) -> list[str]:
+    """Split a bracketed list ([a,b]) or a single value into a list of values."""
+    value = (value or "").strip()
+    if value.startswith("[") and value.endswith("]"):
+        values = [v.strip() for v in value[1:-1].split(",") if v.strip()]
+    else:
+        values = [value] if value else []
+    if not values:
+        raise FabricCLIError(
+            ErrorMessages.Find.empty_filter_value(key),
+            fab_constant.ERROR_INVALID_INPUT,
+        )
+    return values
+
+
+def _type_error_message(args: Namespace, message: str) -> str:
+    """Suggest a correction only for the type the service rejected."""
+    for key, operator, values in _iter_filters(args):
+        if key not in ("type", "item_type"):
+            continue
+        for value in values:
+            if _quote_filter_value(value) not in message:
+                continue
+            suggestion = suggest_type(value, key, operator == "ne")
+            if suggestion:
+                return ErrorMessages.Find.type_suggestion(message, suggestion)
+    return message
+
+
+def _parse_response(response: ApiResponse, args: Namespace) -> dict:
     """Parse a successful API response or raise FabricCLIError on failure."""
     try:
         data = json.loads(response.text)
@@ -275,15 +268,18 @@ def _parse_response(response) -> dict:
         return data
 
     fab_logger.log_debug(f"Catalog search error: {data}")
+    message = data.get("message") or response.text
+    if data.get("errorCode") == "TypeNotFound":
+        message = _type_error_message(args, message)
     raise FabricCLIError(
-        ErrorMessages.Find.search_failed(data.get("message", response.text)),
+        ErrorMessages.Find.search_failed(message),
         data.get("errorCode", fab_constant.ERROR_UNEXPECTED_ERROR),
     )
 
 
 def _get_workspace_field(item: dict, field: str) -> str | None:
     """Extract workspace field, supporting both flat and hierarchy formats."""
-    ws = item.get("hierarchy", {}).get("workspace", {})
+    ws = (item.get("hierarchy") or {}).get("workspace") or {}
     if field == "name":
         return ws.get("displayName") or item.get("workspaceName")
     if field == "id":
@@ -291,57 +287,117 @@ def _get_workspace_field(item: dict, field: str) -> str | None:
     return None
 
 
-def _prepare_display_items(
-    args: Namespace, items: list[dict]
-) -> tuple[list[dict], list[str] | None]:
-    """Transform API items into display-ready dicts with optional filtering.
+def _get_owning_item(item: dict) -> dict:
+    """Return the owning item of an object entry such as a table, or {}."""
+    return (item.get("hierarchy") or {}).get("item") or {}
 
-    Returns:
-        Tuple of (display items, columns_to_truncate or None).
-    """
+
+def _get_endorsement(item: dict) -> str | None:
+    """Return the endorsement status, such as Promoted or Certified."""
+    return (item.get("endorsement") or {}).get("status")
+
+
+def _get_sensitivity_label(item: dict) -> str | None:
+    """Return the sensitivity label name, falling back to its ID."""
+    label = item.get("sensitivityLabel") or {}
+    return label.get("displayName") or label.get("id")
+
+
+def _get_workspace_app(item: dict) -> str | None:
+    """Return the workspace app that publishes the item, if any."""
+    app = (item.get("hierarchy") or {}).get("workspaceApp") or {}
+    return app.get("displayName") or app.get("id")
+
+
+def _prepare_display_items(args: Namespace, items: list[dict]) -> tuple[list, bool]:
+    """Return search results and whether to render them as key-value blocks."""
     show_details = getattr(args, "long", False)
     has_descriptions = any(item.get("description") for item in items)
+    optional_columns = {
+        "endorsement": _get_endorsement,
+        "sensitivity_label": _get_sensitivity_label,
+        "workspace_app": _get_workspace_app,
+    }
+    present_columns = {
+        name: getter
+        for name, getter in optional_columns.items()
+        if show_details and any(getter(item) for item in items)
+    }
+    has_owning_items = any(_get_owning_item(item) for item in items)
 
     display_items = []
     for item in items:
+        # Preserve each mode's original field order before appending new fields.
+        entry = {"name": item.get("displayName") or item.get("name")}
         if show_details:
-            entry = {
-                "name": item.get("displayName") or item.get("name"),
-                "id": item.get("id"),
-                "type": item.get("type"),
-                "workspace": _get_workspace_field(item, "name"),
-                "workspace_id": _get_workspace_field(item, "id"),
-            }
-        else:
-            entry = {
-                "name": item.get("displayName") or item.get("name"),
-                "type": item.get("type"),
-                "workspace": _get_workspace_field(item, "name"),
-            }
+            entry["id"] = item.get("id")
+        entry["type"] = item.get("type")
+        entry["workspace"] = _get_workspace_field(item, "name")
+        if show_details:
+            entry["workspace_id"] = _get_workspace_field(item, "id")
         if has_descriptions:
             entry["description"] = item.get("description") or ""
+        if not show_details:
+            entry["id"] = item.get("id")
+            entry["workspace_id"] = _get_workspace_field(item, "id")
+        if has_owning_items:
+            owner = _get_owning_item(item)
+            entry["item_type"] = owner.get("type")
+            entry["item_id"] = owner.get("id")
+        if show_details and (parent := (item.get("hierarchy") or {}).get("object")):
+            entry["parent_type"] = parent.get("type")
+            entry["parent_name"] = parent.get("displayName")
+            entry["parent_id"] = parent.get("id")
+        for name, getter in present_columns.items():
+            entry[name] = getter(item)
         display_items.append(entry)
 
     if getattr(args, "query", None):
         query_result = utils_jmespath.search(display_items, args.query)
-        if not isinstance(query_result, list):
-            return [], None
+        if not isinstance(query_result, list) or not query_result:
+            return [], False
+        # Filters retain the source rows. Projections own their field names and
+        # may return scalar values, so leave their layout to the normal renderer.
+        if not any(query_result[0] is row for row in display_items):
+            return query_result, False
         display_items = query_result
 
-    truncate_cols = ["description", "workspace", "name"] if not show_details else None
-    return display_items, truncate_cols
+    output_format = getattr(args, "output_format", None) or fab_state_config.get_config(
+        fab_constant.FAB_OUTPUT_FORMAT
+    )
+    if output_format == "json":
+        return display_items, False
+    if show_details:
+        return [
+            {k: v for k, v in row.items() if v is not None and v != ""}
+            for row in display_items
+        ], True
+
+    columns = ["name", "type", "workspace"]
+    if has_descriptions:
+        columns.append("description")
+    if has_owning_items:
+        columns.append("item_type")
+    return [
+        {key: row.get(key) or "" for key in columns} for row in display_items
+    ], False
 
 
 def _display_items(
     args: Namespace,
     display_items: list[dict],
-    columns_to_truncate: list[str] | None = None,
+    use_key_values: bool,
 ) -> None:
-    """Render prepared display items, truncating columns for text format."""
+    """Show a compact table or one detailed block per result."""
     utils_ui.print_output_format(
         args,
         data=display_items,
-        show_headers=True,
-        truncate_columns=columns_to_truncate,
+        show_headers=not use_key_values,
+        show_key_value_list=use_key_values,
+        truncate_columns=(
+            None
+            if getattr(args, "long", False)
+            else ["description", "workspace", "name"]
+        ),
     )
     utils_ui.print_grey("")

@@ -5,15 +5,16 @@
 
 from argparse import Namespace, _SubParsersAction
 
+from fabric_cli.core.completers.fab_find_completers import complete_find_params
 from fabric_cli.utils import fab_error_parser as utils_error_parser
 from fabric_cli.utils import fab_ui as utils_ui
 from fabric_cli.utils.fab_lazy_load import lazy_command
 
-COMMAND_FIND_DESCRIPTION = "Search the OneLake catalog for items."
+COMMAND_FIND_DESCRIPTION = "Search the OneLake catalog for workspaces, workspace apps, items, and objects such as tables."
 
 commands = {
     "Description": {
-        "find": "Search across all workspaces by name, description, or workspace name.",
+        "find": "Search by name or description, including table columns.",
     },
 }
 
@@ -25,20 +26,28 @@ def register_parser(subparsers: _SubParsersAction) -> None:
         "$ find 'sales report'\n",
         "# search for lakehouses only",
         "$ find 'data' -P type=Lakehouse\n",
+        "# find lakehouse tables by table or column name",
+        "$ find 'customer_id' -P type=Table,item_type=Lakehouse\n",
+        "# search within a workspace by ID",
+        "$ find 'sales' -P workspace=7f2c8a91-3b4d-4e5f-a6b7-c8d9e0f1a2b3\n",
+        "# find a workspace and its ID",
+        "$ find '\"Finance\"' -P type=Workspace -l\n",
         "# search for multiple item types (bracket syntax)",
         "$ find 'dashboard' -P type=[Report,SemanticModel]\n",
         "# exclude a type",
         "$ find 'data' -P type!=Dashboard\n",
         "# exclude multiple types",
         "$ find 'data' -P type!=[Dashboard,Datamart]\n",
-        "# show detailed output with IDs",
-        "$ find 'sales' -l\n",
+        "# find certified or promoted items",
+        "$ find 'sales' -P endorsement=[Certified,Promoted]\n",
+        "# find workspace apps with a specific sensitivity label",
+        "$ find 'sales' -P type=WorkspaceApp,label=44444444-4444-4444-4444-444444444444 -l\n",
         "# combine filters",
-        "$ find 'finance' -P type=[Warehouse,Lakehouse] -l\n",
+        "$ find 'finance' -P type=[Warehouse,Lakehouse],workspace=Finance -l\n",
         "# filter results client-side with JMESPath",
         "$ find 'sales' -q \"[?type=='Report']\"\n",
-        "# project specific fields",
-        "$ find 'data' -q \"[].{name: name, workspace: workspace}\"",
+        "# get the workspace and owning item IDs for each table",
+        "$ find 'sales' -P type=Table -q \"[].{name: name, item_id: item_id, workspace_id: workspace_id}\"",
     ]
 
     parser = subparsers.add_parser(
@@ -51,26 +60,27 @@ def register_parser(subparsers: _SubParsersAction) -> None:
     parser.add_argument(
         "search_text",
         metavar="query",
-        help="Search text (matches display name, description, and workspace name)",
+        help="Search names and descriptions. Items and workspace apps also match workspace names. Tables also match paths and column names and descriptions.",
     )
-    parser.add_argument(
+    params_arg = parser.add_argument(
         "-P",
         "--params",
         metavar="",
         nargs="?",
-        help="Parameters in key=value or key!=value format. Use brackets for multiple values: type=[Lakehouse,Notebook]. Use != to exclude: type!=Dashboard",
+        help="Server-side filters: type, item_type (owning item type), workspace (ID or full name where available), endorsement, label (sensitivity label ID). Combine with commas. Use = to include or != to exclude, e.g. type!=[Report,Notebook].",
     )
+    params_arg.completer = complete_find_params
     parser.add_argument(
         "-l",
         "--long",
         action="store_true",
-        help="Show detailed output. Optional",
+        help="Show one key-value block per result with full names, IDs, descriptions, and available metadata, including the owning item and immediate parent object.",
     )
     parser.add_argument(
         "-q",
         "--query",
         nargs="+",
-        help="JMESPath query to filter. Optional",
+        help="Apply a JMESPath query to the returned results. You can select IDs without -l.",
     )
 
     parser.usage = f"{utils_error_parser.get_usage_prog(parser)}"

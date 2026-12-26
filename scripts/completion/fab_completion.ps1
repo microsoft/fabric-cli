@@ -12,7 +12,14 @@ Register-ArgumentCompleter -Native -CommandName fab -ScriptBlock {
     $env:_ARGCOMPLETE_SUPPRESS_SPACE = 0
     $env:_ARGCOMPLETE_IFS = "`n"
     $env:_ARGCOMPLETE_SHELL = "powershell"
-    fab 2>&1 | Out-Null
+    # PowerShell replaces only the text after the last unquoted comma.
+    $previousWordBreaks = $env:_ARGCOMPLETE_COMP_WORDBREAKS
+    try {
+        $env:_ARGCOMPLETE_COMP_WORDBREAKS = ','
+        fab 2>&1 | Out-Null
+    } finally {
+        $env:_ARGCOMPLETE_COMP_WORDBREAKS = $previousWordBreaks
+    }
 
     Get-Content $completion_file | ForEach-Object {
         [System.Management.Automation.CompletionResult]::new($_, $_, "ParameterValue", $_)
