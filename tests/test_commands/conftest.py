@@ -41,7 +41,11 @@ from tests.test_commands.processors import (
     process_response,
     update_generated_name_with_special_character,
 )
-from tests.test_commands.utils import cli_path_join, set_vcr_mode_env
+from tests.test_commands.utils import (
+    cli_path_join,
+    normalize_fabric_operation_uri,
+    set_vcr_mode_env,
+)
 
 ALL_ITEM_TYPES = [
     ItemType.DATA_PIPELINE,
@@ -801,12 +805,13 @@ def vcr_instance(vcr_mode, request):
         before_record_request=process_request,
         before_record_response=process_response,
         path_transformer=vcr.VCR.ensure_suffix(".yaml"),
-        match_on=["method", "uri", "json_body"],
+        match_on=["method", "fabric_uri", "json_body"],
         ignore_hosts=["login.microsoftonline.com", "pypi.org"],
     )
 
     set_vcr_mode_env(vcr_mode)
 
+    vcr_instance.register_matcher("fabric_uri", _fabric_uri_matcher)
     vcr_instance.register_matcher("json_body", _json_body_matcher)
 
     return vcr_instance
@@ -828,8 +833,16 @@ def cassette_name(request):
     return cassette_name
 
 
+def _fabric_uri_matcher(r1, r2):
+    assert normalize_fabric_operation_uri(r1.uri) == normalize_fabric_operation_uri(
+        r2.uri
+    )
+
+
 def _json_body_matcher(r1, r2):
-    assert r1.method == r2.method and r1.uri == r2.uri
+    assert r1.method == r2.method and normalize_fabric_operation_uri(
+        r1.uri
+    ) == normalize_fabric_operation_uri(r2.uri)
 
     body1 = r1.body or b""
     body2 = r2.body or b""
