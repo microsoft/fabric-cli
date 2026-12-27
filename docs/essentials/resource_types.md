@@ -33,6 +33,7 @@ Item types are the primary content resources within Fabric workspaces. Each type
 | `.Environment`         | Spark environments                 |
 | `.MLExperiment`        | Machine learning experiments       |
 | `.MLModel`             | Machine learning models            |
+| `.Monitoring`          | Workspace monitoring configuration |
 | `.MountedDataFactory`  | Mounted Data Factory resources     |
 | `.PaginatedReport`     | Paginated reports                  |
 | `.Reflex`              | Application development platform   |

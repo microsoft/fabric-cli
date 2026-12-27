@@ -5,6 +5,7 @@ import json
 from argparse import Namespace
 
 from fabric_cli.client import fab_api_mirroring as mirroring_api
+from fabric_cli.client import fab_api_monitoring as monitoring_api
 from fabric_cli.core import fab_constant
 from fabric_cli.core.fab_exceptions import FabricCLIError
 from fabric_cli.core.fab_types import ItemType
@@ -15,6 +16,10 @@ def exec(item: Item, args: Namespace, force_start: bool) -> None:
     args.ws_id = item.workspace.id
     args.id = item.id
     args.name = item.name
+
+    if item.item_type == ItemType.MONITORING:
+        monitoring_api.enable_data_collection(args, force_start)
+        return
 
     # Only start if DB stopped
     # status: Initialized, Initializing, Running, Starting, Stopped, Stopping

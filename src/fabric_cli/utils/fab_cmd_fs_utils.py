@@ -24,20 +24,20 @@ def select_workspace_items(from_context):
             fab_constant.ERROR_INVALID_OPERATION,
         )
 
-    # Only filter those items supporting definition
+    # Only include items that can be copied, not every exportable definition.
     supported_elems: list[Item | Folder] = [
         f for f in ws_elems if isinstance(f, Folder)
     ]
     for item in [item for item in ws_elems if isinstance(item, Item)]:
         try:
-            if item.check_command_support(Command.FS_EXPORT):
+            if item.check_command_support(Command.FS_CP):
                 supported_elems.append(item)
         except Exception:
             pass
 
     if not supported_elems:
         raise FabricCLIError(
-            "Not possible. Your workspace items don't support definition",
+            "Not possible. Your workspace items don't support copying",
             fab_constant.ERROR_NOT_SUPPORTED,
         )
 

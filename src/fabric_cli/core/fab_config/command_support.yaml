@@ -262,6 +262,7 @@ commands:
         supported_elements:
           - workspace
         supported_items:
+          - monitoring
           - deployment_plan
           - report
           - spark_job_definition
@@ -302,6 +303,7 @@ commands:
       import:
         supported_items:
           - deployment_plan
+          - monitoring
           - report
           - spark_job_definition
           - semantic_model
@@ -400,6 +402,8 @@ commands:
         supported_elements: 
           - workspace
           - item
+        unsupported_items:
+          - monitoring
       bulkexport:
         supported_elements: 
           - workspace
@@ -476,10 +480,12 @@ commands:
         supported_items:
           - capacity
           - mirrored_database
+          - monitoring
       stop:
         supported_items:
           - capacity
           - mirrored_database
+          - monitoring
       assign:
         supported_items:
           - capacity

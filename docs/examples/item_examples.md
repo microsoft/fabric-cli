@@ -329,6 +329,7 @@ fab export ws1.Workspace/nb1.Notebook -o /tmp
 - `.Report`, `.SemanticModel`
 - `.KQLDatabase`, `.KQLDashboard`, `.KQLQueryset`
 - `.Eventhouse`, `.Eventstream`, `.MirroredDatabase`
+- `.Monitoring`
 - `.Reflex`, `.DigitalTwinBuilder`, `.DigitalTwinBuilderFlow`, `.Map`, `.MountedDataFactory`, `.CopyJob`, `.VariableLibrary`
 - `.GraphModel`, `.Ontology`
 - `.AnomalyDetector`, `.DataBuildToolJob`, `.EventSchemaSet`, `.OrgApp`, `.OrgAppAudience`, `.Plan`
@@ -423,6 +424,45 @@ Stop mirrored database without confirmation.
 ```
 fab stop ws1.Workspace/mir1.MirroredDatabase -f
 ```
+
+### Monitoring Data Collection
+
+Create a Monitoring item without configuring a destination. The CLI does not choose
+`Auto` or `Linked` for you.
+
+```
+fab mkdir ws1.Workspace/monitor.Monitoring
+```
+
+Configure routing by importing a directory containing `MonitoringProperties.json`
+in the [Monitoring definition format](https://learn.microsoft.com/rest/api/fabric/articles/item-management/definitions/monitoring-definition).
+The optional `.platform` file can also be included. `MonitoringV1` is the default
+format for both import and export.
+
+```
+fab import ws1.Workspace/monitor.Monitoring -i ./monitor-definition --format MonitoringV1
+fab export ws1.Workspace/monitor.Monitoring -o ./exports --format MonitoringV1
+```
+
+Importing or updating a definition does not enable or disable collection. After
+configuring a destination, enable collection explicitly:
+
+```
+fab start ws1.Workspace/monitor.Monitoring
+fab get ws1.Workspace/monitor.Monitoring -q properties.dataCollectionState
+fab stop ws1.Workspace/monitor.Monitoring
+```
+
+Start and stop require both the workspace Admin role and write permission on the
+Monitoring item. They prompt for confirmation; use `-f` to bypass the prompt.
+Starting an already-enabled item or stopping an already-disabled item succeeds.
+If another Monitoring item is collecting in the same workspace, starting this
+item returns the service's `409 Conflict` without stopping the existing collector.
+Stopping collection leaves the definition unchanged.
+
+Monitoring does not support `cp`, `mv`, `find`, bulk export, or destination
+configuration shortcuts through `mkdir -P` in the CLI. `open` is unsupported until
+a portal URL mapping is verified.
 
 ### Semantic Model Refresh
 
