@@ -27,7 +27,7 @@ def register_parser(subparsers: _SubParsersAction) -> None:
         "# search for lakehouses only",
         "$ find 'data' -P type=Lakehouse\n",
         "# find lakehouse tables by table or column name",
-        "$ find 'customer_id' -P type=Table,item_type=Lakehouse\n",
+        "$ find 'customer_id' -P type=Table,parent_item_type=Lakehouse\n",
         "# search within a workspace by ID",
         "$ find 'sales' -P workspace=7f2c8a91-3b4d-4e5f-a6b7-c8d9e0f1a2b3\n",
         "# find a workspace and its ID",
@@ -52,8 +52,8 @@ def register_parser(subparsers: _SubParsersAction) -> None:
         "$ find 'sales' -q \"[?type=='Report']\"\n",
         "# count matches (per page in the interactive shell)",
         "$ find 'sales' -q \"length(@)\"\n",
-        "# get the workspace and owning item IDs for each table",
-        "$ find 'sales' -P type=Table -q \"[].{name: name, item_id: item_id, workspace_id: workspace_id}\"",
+        "# get the workspace and parent item IDs for each table",
+        "$ find 'sales' -P type=Table -q \"[].{name: name, parent_item_id: parent_item_id, workspace_id: workspace_id}\"",
     ]
 
     parser = subparsers.add_parser(
@@ -77,7 +77,7 @@ def register_parser(subparsers: _SubParsersAction) -> None:
         action="append",
         nargs="?",
         const="",
-        help="Server-side filters: type, item_type (owning item type), workspace (ID or full name where available), endorsement, label (sensitivity label ID). Repeat -P or separate filters with commas. All filters must match. Use = to include or != to exclude, e.g. type!=[Report,Notebook].",
+        help="Server-side filters: type, parent_item_type (containing item type), workspace (ID or full name where available), endorsement, label (sensitivity label ID). Repeat -P or separate filters with commas. All filters must match. Use = to include or != to exclude, e.g. type!=[Report,Notebook].",
     )
     params_arg.completer = complete_find_params
     parser.add_argument(
@@ -89,7 +89,7 @@ def register_parser(subparsers: _SubParsersAction) -> None:
         "-l",
         "--long",
         action="store_true",
-        help="Show one key-value block per result with full names, IDs, descriptions, and available metadata, including the owning item and immediate parent object.",
+        help="Show one key-value block per result with full names, IDs, descriptions, and available metadata, including the parent item and immediate parent object.",
     )
     parser.add_argument(
         "-q",

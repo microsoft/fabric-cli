@@ -46,7 +46,7 @@ def _type_names(key: str) -> set[str]:
 def complete_find_params(prefix: str, **kwargs: Any) -> list[str]:
     """Complete the current filter key or type without replacing prior filters."""
     match = re.search(
-        r"(?:^|,)\s*(item_type|type)!?=(\[(?:\s*\w+\s*,)*\s*)?(\w*)$",
+        r"(?:^|,)\s*(parent_item_type|type)!?=(\[(?:\s*\w+\s*,)*\s*)?(\w*)$",
         prefix,
         re.IGNORECASE,
     )

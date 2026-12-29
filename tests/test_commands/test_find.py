@@ -354,7 +354,7 @@ class TestFindE2E:
         assert "data" in json_output["result"]
         row = json_output["result"]["data"][0]
         assert row["id"] and row["workspace_id"]
-        assert "item_id" not in row
+        assert "parent_item_id" not in row
 
 
 class TestFindTruncation:
@@ -603,7 +603,7 @@ class TestFindFilters:
         [
             ("type=[Report,Notebook]", "(Type eq 'Report' or Type eq 'Notebook')"),
             ("type=Dashboard", "Type eq 'Dashboard'"),
-            ("item_type=dashboard", "Hierarchy/Item/Type eq 'dashboard'"),
+            ("parent_item_type=dashboard", "Hierarchy/Item/Type eq 'dashboard'"),
             (
                 "type=[KQLDashboard,dAsHbOaRd]",
                 "(Type eq 'KQLDashboard' or Type eq 'dAsHbOaRd')",
@@ -631,7 +631,7 @@ class TestFindFilters:
                 "Hierarchy/Workspace/DisplayName eq '[Prod] Sales' and Type eq 'Report'",
             ),
             (
-                "type=table,item_type!=[lakehouse,SemanticModel]",
+                "type=table,parent_item_type!=[lakehouse,SemanticModel]",
                 "Type eq 'table' and (Hierarchy/Item/Type ne 'lakehouse' and "
                 "Hierarchy/Item/Type ne 'SemanticModel')",
             ),
@@ -661,7 +661,7 @@ class TestFindFilters:
             ("type=Table, workspace!=  ", "workspace"),
             ("type=Report,label=", "label"),
             ("type=Report,endorsement=", "endorsement"),
-            ("type=Table,item_type=", "item_type"),
+            ("type=Table,parent_item_type=", "parent_item_type"),
             ("type=,type=Report", "type"),
             ("type=Table,workspace=[]", "workspace"),
         ],
@@ -695,10 +695,10 @@ class TestFindFilters:
         with pytest.raises(FabricCLIError, match="Invalid parameter format"):
             _build_search_payload(args, False)
 
-    def test_object_with_non_schema_parent_keeps_owning_item(self) -> None:
+    def test_object_with_non_schema_parent_keeps_parent_item(self) -> None:
         args = Namespace(
             search_text="sales",
-            params="type=FutureObject,item_type=Lakehouse",
+            params="type=FutureObject,parent_item_type=Lakehouse",
             long=True,
             output_format="json",
         )
@@ -710,37 +710,41 @@ class TestFindFilters:
             "type": "FutureObject",
             "id": "object-id",
             "hierarchy": {
-                "item": {"type": "Lakehouse", "id": "owner-id"},
+                "item": {"type": "Lakehouse", "id": "parent-item-id"},
                 "object": {"type": "Table", "displayName": "Sales", "id": "parent-id"},
             },
         }
         rows, _ = _prepare_display_items(args, [entry])
         assert rows[0]["type"] == "FutureObject"
         assert rows[0]["id"] == "object-id"
-        assert rows[0]["item_type"] == "Lakehouse"
-        assert rows[0]["item_id"] == "owner-id"
-        assert rows[0]["parent_type"] == "Table"
-        assert rows[0]["parent_name"] == "Sales"
-        assert rows[0]["parent_id"] == "parent-id"
+        assert rows[0]["parent_item_type"] == "Lakehouse"
+        assert rows[0]["parent_item_id"] == "parent-item-id"
+        assert rows[0]["parent_object_type"] == "Table"
+        assert rows[0]["parent_object_name"] == "Sales"
+        assert rows[0]["parent_object_id"] == "parent-id"
         assert "schema" not in rows[0]
 
     def test_parent_fields_only_appear_for_objects_with_intermediate_parents(
         self,
     ) -> None:
-        owner = {"type": "Lakehouse", "id": "owner-id"}
+        parent_item = {"type": "Lakehouse", "id": "parent-item-id"}
         schema = {"type": "Schema", "displayName": "dbo", "id": "schema-id"}
         items = [
-            {"type": "Table", "hierarchy": {"item": owner}},
-            {"type": "Table", "hierarchy": {"item": owner, "object": schema}},
+            {"type": "Table", "hierarchy": {"item": parent_item}},
+            {"type": "Table", "hierarchy": {"item": parent_item, "object": schema}},
         ]
         rows, _ = _prepare_display_items(
             Namespace(long=True, output_format="json"), items
         )
-        assert not {"parent_type", "parent_name", "parent_id"}.intersection(rows[0])
-        assert rows[0]["item_id"] == "owner-id"
-        assert rows[1]["parent_type"] == "Schema"
-        assert rows[1]["parent_name"] == "dbo"
-        assert rows[1]["parent_id"] == "schema-id"
+        assert not {
+            "parent_object_type",
+            "parent_object_name",
+            "parent_object_id",
+        }.intersection(rows[0])
+        assert rows[0]["parent_item_id"] == "parent-item-id"
+        assert rows[1]["parent_object_type"] == "Schema"
+        assert rows[1]["parent_object_name"] == "dbo"
+        assert rows[1]["parent_object_id"] == "schema-id"
         assert "schema" not in rows[1]
 
     def test_mixed_results_keep_metadata_on_the_correct_entry(self) -> None:
@@ -753,18 +757,18 @@ class TestFindFilters:
             Namespace(long=True, output_format="json"), [app, table]
         )
         assert rows[0]["endorsement"] == "Certified"
-        assert rows[0]["item_type"] is None
-        assert rows[1]["item_id"] == "model-id"
+        assert rows[0]["parent_item_type"] is None
+        assert rows[1]["parent_item_id"] == "model-id"
         assert rows[1]["endorsement"] is None
-        assert "parent_id" not in rows[1]
+        assert "parent_object_id" not in rows[1]
         assert "sensitivity_label" not in rows[0]
 
         rows, _ = _prepare_display_items(
-            Namespace(output_format="text", query="[?item_id=='model-id']"),
+            Namespace(output_format="text", query="[?parent_item_id=='model-id']"),
             [app, table],
         )
         assert len(rows) == 1 and rows[0]["type"] == "Table"
-        assert "endorsement" not in rows[0] and "item_id" not in rows[0]
+        assert "endorsement" not in rows[0] and "parent_item_id" not in rows[0]
 
     @pytest.mark.parametrize(
         ("long", "original_fields"),
@@ -794,7 +798,9 @@ class TestFindFilters:
             assert rows[0]["endorsement"] == "Certified"
 
     def test_compact_query_can_project_ids(self) -> None:
-        args = Namespace(query="[].{table:id, owner:item_id, ws:workspace_id}")
+        args = Namespace(
+            query="[].{table:id, parent_item:parent_item_id, ws:workspace_id}"
+        )
         table = {
             "id": "table-id",
             "type": "Table",
@@ -804,7 +810,9 @@ class TestFindFilters:
             },
         }
         rows, _ = _prepare_display_items(args, [table])
-        assert rows == [{"table": "table-id", "owner": "item-id", "ws": "workspace-id"}]
+        assert rows == [
+            {"table": "table-id", "parent_item": "item-id", "ws": "workspace-id"}
+        ]
 
     @pytest.mark.parametrize(
         ("query", "expected"),
@@ -876,8 +884,8 @@ class TestFindFilters:
         monkeypatch.setenv("COLUMNS", "80")
         args = Namespace(command="find", output_format="text", long=long)
         workspace_id = "11111111-1111-1111-1111-111111111111"
-        owner_id = "22222222-2222-2222-2222-222222222222"
-        table_id = owner_id + "_aGFzaA"
+        parent_item_id = "22222222-2222-2222-2222-222222222222"
+        table_id = parent_item_id + "_aGFzaA"
         items: list[dict] = [
             {
                 "id": workspace_id,
@@ -891,7 +899,7 @@ class TestFindFilters:
                 "displayName": "Sales",
                 "hierarchy": {
                     "workspace": {"id": workspace_id, "displayName": "Finance"},
-                    "item": {"id": owner_id, "type": "Lakehouse"},
+                    "item": {"id": parent_item_id, "type": "Lakehouse"},
                 },
             },
         ]
@@ -911,8 +919,8 @@ class TestFindFilters:
                 "Type: Table",
                 "Workspace: Finance",
                 f"Workspace ID: {workspace_id}",
-                "Item Type: Lakehouse",
-                f"Item ID: {owner_id}",
+                "Parent Item Type: Lakehouse",
+                f"Parent Item ID: {parent_item_id}",
             ]
             assert "None" not in "\n".join(lines)
         else:
@@ -921,7 +929,7 @@ class TestFindFilters:
                 "type",
                 "workspace",
                 "description",
-                "item_type",
+                "parent_item_type",
             ]
             assert "Finance team workspace" in lines[2]
             assert lines[3].split() == ["Sales", "Table", "Finance", "Lakehouse"]
@@ -964,7 +972,7 @@ class TestFindFilters:
         )
         assert text_rows == [{"name": "Finance", "type": "Workspace"}]
 
-    def test_object_item_name_sublabel_parent_ids_score_and_highlights(
+    def test_object_parent_item_name_sublabel_parent_ids_score_and_highlights(
         self, mock_questionary_print
     ) -> None:
         items = [
@@ -1010,14 +1018,17 @@ class TestFindFilters:
         compact_text, _ = _prepare_display_items(
             Namespace(long=False, output_format="text"), items
         )
-        assert compact_text[0]["item_type"] == "Lakehouse"
-        assert compact_text[0]["item_name"] == "GoldLH"
+        assert compact_text[0]["parent_item_type"] == "Lakehouse"
+        assert compact_text[0]["parent_item_name"] == "GoldLH"
         assert "Dim<em>Customer</em>" in compact_text[0]["highlights"]
 
         long_json, _ = _prepare_display_items(
             Namespace(long=True, output_format="json"), items
         )
-        assert long_json[0]["item_name"] == "GoldLH"
+        assert long_json[0]["parent_item_name"] == "GoldLH"
+        assert long_json[0]["parent_object_type"] == "Schema"
+        assert long_json[0]["parent_object_name"] == "dbo"
+        assert long_json[0]["parent_object_id"] == "item1_dbo"
         assert long_json[0]["score"] == 0.87
         assert long_json[0]["highlights"] == {"displayName": ["Dim<em>Customer</em>"]}
         assert long_json[1]["sensitivity_label"] == "Confidential > Finance"
@@ -1072,6 +1083,74 @@ class TestFindFilters:
         assert not use_kv
         _display_items(args, rows, use_kv)
         mock_questionary_print.assert_called()
+
+    def test_row_preserving_query_identity_check_handles_large_sets_and_rejects_copies(
+        self,
+    ) -> None:
+        items = [
+            {"id": f"id-{i}", "displayName": f"Report {i}", "type": "Report"}
+            for i in range(12_000)
+        ]
+        # Identity lookup over a large result set stays linear instead of O(n^2).
+        start = time.perf_counter()
+        compact_rows, compact_kv = _prepare_display_items(
+            Namespace(long=False, output_format="text", query="."),
+            items,
+        )
+        elapsed = time.perf_counter() - start
+        assert not compact_kv
+        assert len(compact_rows) == 12_000
+        assert list(compact_rows[0]) == ["name", "type"]
+        assert list(compact_rows[-1]) == ["name", "type"]
+        assert (
+            elapsed < 2.0
+        ), f"Row-preserving query took {elapsed:.2f}s (expected < 2.0s)"
+
+        filtered_compact, filtered_compact_kv = _prepare_display_items(
+            Namespace(long=False, output_format="text", query="[?type=='Report']"),
+            items[:200],
+        )
+        assert not filtered_compact_kv
+        assert len(filtered_compact) == 200
+        assert list(filtered_compact[0]) == ["name", "type"]
+
+        long_rows, long_kv = _prepare_display_items(
+            Namespace(long=True, output_format="text", query="[?type=='Report']"),
+            items[:50],
+        )
+        assert long_kv
+        assert len(long_rows) == 50
+        assert long_rows[0]["id"] == "id-0"
+
+        # Projected dict copies have equal contents but new identities, so they
+        # must not be treated as whole source rows.
+        single = items[:1]
+        for long_mode in (False, True):
+            projected_rows, projected_kv = _prepare_display_items(
+                Namespace(
+                    long=long_mode,
+                    output_format="text",
+                    query="[].{name: name, type: type, id: id}",
+                ),
+                single,
+            )
+            assert not projected_kv
+            assert projected_rows == [
+                {"name": "Report 0", "type": "Report", "id": "id-0"}
+            ]
+
+            mixed_rows, mixed_kv = _prepare_display_items(
+                Namespace(
+                    long=long_mode,
+                    output_format="text",
+                    query="[[0], 'summary']",
+                ),
+                single,
+            )
+            assert not mixed_kv
+            assert len(mixed_rows) == 2
+            assert mixed_rows[0]["id"] == "id-0"
+            assert mixed_rows[1] == "summary"
 
     @pytest.mark.parametrize(
         ("count", "approx_count", "expected"),
@@ -1207,11 +1286,11 @@ class TestFindFilters:
         grey_lines = [call.args[0] for call in mock_print_grey.call_args_list]
         assert not any("found" in line for line in grey_lines)
 
-    def test_compact_text_truncates_long_highlights_and_item_name(
+    def test_compact_text_truncates_long_highlights_and_parent_item_name(
         self, monkeypatch: pytest.MonkeyPatch, mock_questionary_print
     ) -> None:
         monkeypatch.setenv("COLUMNS", "80")
-        long_item_name = "L" * 80
+        long_parent_item_name = "L" * 80
         long_highlight = "H" * 80
         args = Namespace(command="find", output_format="text", long=False)
         item = {
@@ -1224,7 +1303,7 @@ class TestFindFilters:
                 "item": {
                     "id": "lh-1",
                     "type": "Lakehouse",
-                    "displayName": long_item_name,
+                    "displayName": long_parent_item_name,
                 },
             },
         }
@@ -1234,7 +1313,7 @@ class TestFindFilters:
         rendered = "\n".join(
             call.args[0] for call in mock_questionary_print.call_args_list
         )
-        assert long_item_name not in rendered
+        assert long_parent_item_name not in rendered
         assert long_highlight not in rendered
         assert "…" in rendered
 
@@ -1400,36 +1479,36 @@ class TestFindCatalogEntries:
             "builtins.input", lambda *args: (_ for _ in ()).throw(EOFError)
         )
 
-    def test_find_table_shows_owning_item_type_success(
+    def test_find_table_shows_parent_item_type_success(
         self,
         cli_executor: CLIExecutor,
         mock_questionary_print,
     ):
-        """A table result shows the owning item's type."""
+        """A table result shows the parent item's type."""
         cli_executor.exec_command("find 'customer_id' -P type=table")
 
         _assert_strings_in_mock_calls(
-            ["DimCustomer", "Table", "Lakehouse", "item_type"],
+            ["DimCustomer", "Table", "Lakehouse", "parent_item_type"],
             should_exist=True,
             mock_calls=mock_questionary_print.call_args_list,
         )
 
-    def test_find_table_long_shows_item_id_and_schema_success(
+    def test_find_table_long_shows_parent_item_id_and_schema_success(
         self,
         cli_executor: CLIExecutor,
         mock_questionary_print,
     ):
-        """With -l, show the parent schema separately from the owning item."""
+        """With -l, show the parent schema separately from the parent item."""
         cli_executor.exec_command(
-            "find 'customer_id' -P type=Table,item_type=lakehouse -l"
+            "find 'customer_id' -P type=Table,parent_item_type=lakehouse -l"
         )
 
         _assert_strings_in_mock_calls(
             [
-                "Item ID: 22222222-2222-2222-2222-222222222222",
-                "Parent Type: Schema",
-                "Parent Name: dbo",
-                "Parent ID: 22222222-2222-2222-2222-222222222222_c2NoZW1h",
+                "Parent Item ID: 22222222-2222-2222-2222-222222222222",
+                "Parent Object Type: Schema",
+                "Parent Object Name: dbo",
+                "Parent Object ID: 22222222-2222-2222-2222-222222222222_c2NoZW1h",
             ],
             should_exist=True,
             mock_calls=mock_questionary_print.call_args_list,

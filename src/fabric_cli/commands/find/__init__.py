@@ -3,7 +3,7 @@
 
 FILTER_PROPERTIES = {
     "type": "Type",
-    "item_type": "Hierarchy/Item/Type",
+    "parent_item_type": "Hierarchy/Item/Type",
     "workspace": "Hierarchy/Workspace/DisplayName",
     "endorsement": "Endorsement",
     "label": "SensitivityLabel/Id",

@@ -21,9 +21,9 @@ def test_shell_completes_documented_type_after_another_filter() -> None:
     assert completion.rstrip() == line + "SQLDatabase"
 
 
-def test_type_suggestions_distinguish_entries_owners_and_exclusions() -> None:
+def test_type_suggestions_distinguish_entries_parent_items_and_exclusions() -> None:
     assert "type=WorkspaceApp" in complete_find_params("type=Work")
-    assert not complete_find_params("item_type=Work")
+    assert not complete_find_params("parent_item_type=Work")
     assert complete_find_params("type=Dash") == ["type=Dashboard"]
     assert complete_find_params("type!=Dash") == ["type!=Dashboard"]
     assert complete_find_params("type=KQLDas") == ["type=KQLDashboard"]
@@ -32,8 +32,8 @@ def test_type_suggestions_distinguish_entries_owners_and_exclusions() -> None:
 @pytest.mark.parametrize(
     ("line", "suffix"),
     [
-        ("find sales -P item_t", "ype="),
-        ("find sales -P type=Table,item_type=la", "kehouse"),
+        ("find sales -P parent_item_t", "ype="),
+        ("find sales -P type=Table,parent_item_type=la", "kehouse"),
         ("find 'total sales' --params type=[Report,MirroredOne", "Lake]"),
         ("find sales --params=type=Snow", "flakeDatabase"),
     ],

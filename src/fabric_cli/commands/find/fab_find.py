@@ -33,7 +33,7 @@ _CANONICAL_ENDORSEMENTS = {
 }
 _FILTER_LIMITS = {
     "type": 500,
-    "item_type": 500,
+    "parent_item_type": 500,
     "workspace_id": 12,
     "workspace_name": 12,
     "endorsement": 5,
@@ -462,7 +462,7 @@ def _split_param_values(key: str, value: str) -> list[str]:
 def _type_error_message(args: Namespace, message: str) -> str:
     """Suggest a correction only for the type the service rejected."""
     for key, _, values in _iter_filters(args):
-        if key not in ("type", "item_type"):
+        if key not in ("type", "parent_item_type"):
             continue
         for value in values:
             if _quote_filter_value(value) not in message:
@@ -539,8 +539,8 @@ def _get_workspace_field(item: dict, field: str) -> str | None:
     return None
 
 
-def _get_owning_item(item: dict) -> dict:
-    """Return the owning item of an object entry such as a table, or {}."""
+def _get_parent_item(item: dict) -> dict:
+    """Return the parent item of an entry such as a table, or {}."""
     return (item.get("hierarchy") or {}).get("item") or {}
 
 
@@ -680,12 +680,12 @@ def _prepare_display_items(args: Namespace, items: list[Any]) -> tuple[list[Any]
         for name, getter in optional_columns.items()
         if show_details and any(getter(item) is not None for item in items)
     }
-    has_owning_items = any(
-        any(_get_owning_item(item).get(k) for k in ("type", "displayName", "id"))
+    has_parent_items = any(
+        any(_get_parent_item(item).get(k) for k in ("type", "displayName", "id"))
         for item in items
     )
-    has_owning_item_names = any(
-        _get_owning_item(item).get("displayName") for item in items
+    has_parent_item_names = any(
+        _get_parent_item(item).get("displayName") for item in items
     )
     has_highlights = any(_get_highlights(item) for item in items)
 
@@ -706,17 +706,19 @@ def _prepare_display_items(args: Namespace, items: list[Any]) -> tuple[list[Any]
             entry["id"] = item.get("id")
             if has_workspace_id:
                 entry["workspace_id"] = _get_workspace_field(item, "id")
-        if has_owning_items:
-            owner = _get_owning_item(item)
-            entry["item_type"] = owner.get("type") or None
-            if has_owning_item_names:
-                entry["item_name"] = owner.get("displayName") or None
-            entry["item_id"] = owner.get("id") or None
-        parent = (item.get("hierarchy") or {}).get("object") or {}
-        if show_details and any(parent.get(k) for k in ("type", "displayName", "id")):
-            entry["parent_type"] = parent.get("type") or None
-            entry["parent_name"] = parent.get("displayName") or None
-            entry["parent_id"] = parent.get("id") or None
+        if has_parent_items:
+            parent_item = _get_parent_item(item)
+            entry["parent_item_type"] = parent_item.get("type") or None
+            if has_parent_item_names:
+                entry["parent_item_name"] = parent_item.get("displayName") or None
+            entry["parent_item_id"] = parent_item.get("id") or None
+        parent_object = (item.get("hierarchy") or {}).get("object") or {}
+        if show_details and any(
+            parent_object.get(k) for k in ("type", "displayName", "id")
+        ):
+            entry["parent_object_type"] = parent_object.get("type") or None
+            entry["parent_object_name"] = parent_object.get("displayName") or None
+            entry["parent_object_id"] = parent_object.get("id") or None
         for name, getter in present_columns.items():
             entry[name] = getter(item)
         if highlights := _get_highlights(item):
@@ -732,9 +734,8 @@ def _prepare_display_items(args: Namespace, items: list[Any]) -> tuple[list[Any]
         # Filters retain whole source rows. Projections own their field names
         # and may return scalars or mixed lists, so leave their layout to the
         # normal renderer.
-        if not query_result or not all(
-            any(item is row for row in display_items) for item in query_result
-        ):
+        source_ids = {id(row) for row in display_items}
+        if not query_result or not all(id(item) in source_ids for item in query_result):
             return query_result, False
         display_items = query_result
 
@@ -763,10 +764,10 @@ def _prepare_display_items(args: Namespace, items: list[Any]) -> tuple[list[Any]
         columns.append("workspace")
     if has_descriptions:
         columns.append("description")
-    if has_owning_items:
-        columns.append("item_type")
-    if has_owning_item_names:
-        columns.append("item_name")
+    if has_parent_items:
+        columns.append("parent_item_type")
+    if has_parent_item_names:
+        columns.append("parent_item_name")
     if has_highlights:
         columns.append("highlights")
     return [
@@ -797,7 +798,7 @@ def _display_items(
         truncate_columns=(
             None
             if (getattr(args, "long", False) or not all_dicts)
-            else ["highlights", "description", "workspace", "item_name", "name"]
+            else ["highlights", "description", "workspace", "parent_item_name", "name"]
         ),
     )
     utils_ui.print_grey("")
