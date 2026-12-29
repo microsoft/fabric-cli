@@ -5,14 +5,15 @@ Search the OneLake catalog for workspaces, workspace apps, items, and objects in
 **Usage:**
 
 ```
-fab find <query> [-P <params>]... [-l] [-q <jmespath>] [--json]
+fab find [query] [-P <params>]... [--highlight] [-l] [-q <jmespath>] [--json]
 ```
 
 **Parameters:**
 
-- `<query>`: Search display names and descriptions. Items and workspace apps also match the workspace name. Tables also match their path and column names and descriptions. A column match returns the containing table. Wrap a phrase in double quotes to match it exactly.
-- `-P, --params`: Filter results on the server. Repeat `-P` or separate filters with commas. Results must satisfy every filter, even if you repeat a key. Use `type=[Report,Notebook]` to match either type or `type!=[Report,Notebook]` to exclude both. An empty assignment stops the search before the CLI sends a request.
-- `-l, --long`: Show one block of key-value pairs per result, including full names, IDs, and descriptions. Text output omits empty fields and uses the same layout on screen, in a pipe, or in a file.
+- `[query]`: Optional search text (required unless `-P` is supplied). Searches display names and descriptions. Items and workspace apps also match the workspace name. Tables also match their path and column names and descriptions. A column match returns the containing table. Wrap a phrase in double quotes to match it exactly. Omit `[query]` with `-P` to run a filter-only search.
+- `-P, --params`: Filter results on the server. Repeat `-P` or separate filters with commas. Results must satisfy every filter, even if you repeat a key. Use `type=[Report,Notebook]` to match either type or `type!=[Report,Notebook]` to exclude both. Empty assignments, empty list elements, unrecognized endorsement values, invalid label GUIDs, and over-limit value counts are rejected before the CLI sends a request.
+- `--highlight`: Request matched text snippets (`@search.highlights`) on the initial search request and display them under `highlights`.
+- `-l, --long`: Show one block of key-value pairs per result, including full names, IDs, descriptions, owning item and immediate parent fields, governance metadata, and `@search.score` when present. Text output omits empty fields and uses the same layout on screen, in a pipe, or in a file.
 - `-q, --query`: Apply a JMESPath expression to the results. Filtering whole results keeps the selected layout. If you select fields or compute a value, the query controls the layout. Use `-l` to make detailed fields available to the query.
 - `--json`: Return an array in `result.data`. A single object or scalar becomes a one-element array. No matches or a null query result produce `[]`.
 
@@ -65,6 +66,12 @@ fab find 'sales' -P type=WorkspaceApp,label=44444444-4444-4444-4444-444444444444
 # require both filters, just like -P type=Table,workspace=Finance
 fab find sales -P workspace=Finance -P type=Table
 
+# filter-only search without search text
+fab find -P type=Workspace
+
+# include matched text snippets
+fab find 'revenue' --highlight
+
 # count matches, including zero
 fab find sales --json -q "length(@)"
 
@@ -81,11 +88,11 @@ fab find 'sales' -P type=Table --json -q "[].{name: name, item_id: item_id, work
 **Behavior:**
 
 - Results include only entries you have access to.
-- The default text table shows names, types, workspaces, and descriptions when available. For objects such as tables, `type` identifies the object type and `item_type` identifies the owning item's type.
-- Use `-l` to see IDs in text output. Each result has its own `id` and, when applicable, a containing `workspace_id`. For an object, use `item_id` with `workspace_id` to act on the owning item.
-- In scripts, use `--json` and read fields by name from `result.data` instead of parsing text columns. JSON includes IDs without `-l`. To get a fixed set of fields, select them with `-q`.
+- The default text table shows names, types, workspaces (omitted when no result has a containing workspace, such as uniform workspace searches), and descriptions when available. For objects such as tables, `type` identifies the object type and `item_type` and `item_name` identify the owning item.
+- Use `-l` to see IDs in text output. Each result has its own `id` and, when applicable, a containing `workspace_id` (omitted when no result has one). For an object, use `item_id` with `workspace_id` to act on the owning item.
+- In scripts, use `--json` and read fields by name from `result.data` instead of parsing text columns. JSON includes IDs without `-l` and omits `workspace` and `workspace_id` unless at least one result in the set has a containing workspace. To get a fixed set of fields, select them with `-q`.
 - With `-l`, an object nested inside another object includes `parent_type`, `parent_name`, and `parent_id`. For example, a table in the `dbo` schema has `parent_type` set to `Schema` and `parent_name` set to `dbo`. If the owning item is the direct parent, the CLI omits these fields.
-- With `-l`, items and workspace apps can include `endorsement` and `sensitivity_label`. Items published through an app can also include `workspace_app`. Objects don't inherit these fields.
+- With `-l`, items, workspace apps, and objects can include `endorsement`, `sensitivity_label` (formatted as `<Parent> > <Child>` for sublabels), and `sensitivity_label_id` when set on that entry, plus `score` (`@search.score`). Items published through an app can also include `workspace_app` and `workspace_app_id`. Workspaces never have endorsement or sensitivity labels, and objects don't inherit those fields from their owning item.
 - New workspaces and items can take a few minutes to appear. Tables can take hours, and coverage varies by item type. If you can't find a table, check its owning item's metadata.
-- In the interactive `fab` shell, `find` requests 30 results per page and applies `-q` to each page. A count such as `length(@)` counts that page only.
+- In the interactive `fab` shell, `find` requests 30 results per page, displays `Showing <n> out of ~<approx> results` when more pages exist and `@search.approxCount` is returned (or `Showing <n> results (more available)` otherwise), and applies `-q` to each page. A count such as `length(@)` counts that page only.
 - In command-line mode (`fab find ...`), the CLI fetches all pages before applying `-q` once. If the search returns no entries, `-q "length(@)" --json` returns `[0]` in `result.data`.

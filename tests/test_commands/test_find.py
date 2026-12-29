@@ -8,13 +8,22 @@ import time
 from argparse import Namespace
 
 import pytest
+from requests.structures import CaseInsensitiveDict
 
+from fabric_cli.client.fab_api_types import ApiResponse
 from fabric_cli.commands.find.fab_find import (
     _build_search_payload,
     _display_items,
+    _display_page,
+    _fetch_results,
+    _find_interactive,
+    _next_page_payload,
+    _parse_response,
     _prepare_display_items,
+    _print_search_summary,
     find_command,
 )
+from fabric_cli.core import fab_constant
 from fabric_cli.core.fab_exceptions import FabricCLIError
 from fabric_cli.core.fab_parser_setup import create_parser_and_subparsers
 from fabric_cli.core.fab_types import ItemType
@@ -170,7 +179,7 @@ class TestFindE2E:
         cli_executor.exec_command("find 'xyznonexistent98765zzz' --json")
 
         grey_output = " ".join(str(c) for c in mock_print_grey.call_args_list)
-        assert "No items found" in grey_output
+        assert "No results found" in grey_output
         assert [
             json.loads(c.args[0])["result"]["data"]
             for c in mock_questionary_print.call_args_list
@@ -193,7 +202,7 @@ class TestFindE2E:
         cli_executor.exec_command(f"find '{notebook.display_name}' -P type!=Notebook")
 
         all_output = " ".join(str(c) for c in mock_questionary_print.call_args_list)
-        assert "Notebook" not in all_output or "No items found" in " ".join(
+        assert "Notebook" not in all_output or "No results found" in " ".join(
             str(c) for c in mock_print_grey.call_args_list
         )
 
@@ -216,7 +225,7 @@ class TestFindE2E:
         )
 
         all_output = " ".join(str(c) for c in mock_questionary_print.call_args_list)
-        assert "Notebook" not in all_output or "No items found" in " ".join(
+        assert "Notebook" not in all_output or "No results found" in " ".join(
             str(c) for c in mock_print_grey.call_args_list
         )
 
@@ -452,7 +461,7 @@ class TestFindPagination:
             json.loads(call.args[0]) for call in mock_questionary_print.call_args_list
         ]
         assert [result["result"]["data"] for result in output] == [[0]]
-        assert "1 item found" not in str(mock_print_grey.call_args_list)
+        assert "1 result found" not in str(mock_print_grey.call_args_list)
 
     def test_find_boolean_comparison_success(
         self, cli_executor: CLIExecutor, mock_questionary_print, mock_print_grey
@@ -471,7 +480,7 @@ class TestFindPagination:
         mock_questionary_print,
         monkeypatch,
     ):
-        """Single page of results — items displayed, no pagination prompt."""
+        """Single page of results — results displayed, no pagination prompt."""
         prompt_called = False
 
         def _fail_on_prompt(*args):
@@ -485,7 +494,7 @@ class TestFindPagination:
         assert not prompt_called, "Prompt should not appear for single page"
         output = " ".join(str(c) for c in mock_questionary_print.call_args_list)
         assert "NB-0" in output
-        assert "3 items found" in output
+        assert "3 results found" in output
 
     def test_find_multi_page_interactive_success(
         self,
@@ -493,7 +502,7 @@ class TestFindPagination:
         mock_questionary_print,
         monkeypatch,
     ):
-        """Two pages — user presses Enter to continue, sees all items."""
+        """Two pages — user presses Enter to continue, sees all results."""
         monkeypatch.setattr("builtins.input", lambda *a: "")
 
         cli_executor.exec_command("find 'multipage'")
@@ -501,7 +510,8 @@ class TestFindPagination:
         output = " ".join(str(c) for c in mock_questionary_print.call_args_list)
         assert "NB-P1-0" in output
         assert "NB-P2-0" in output
-        assert "5 items found" in output
+        assert "Showing 3 results (more available)" in output
+        assert "5 results found" in output
 
     def test_find_no_items_display_after_jmespath_filters_all_success(
         self,
@@ -510,7 +520,7 @@ class TestFindPagination:
         mock_print_grey,
         monkeypatch,
     ):
-        """JMESPath filter empties all results → 'No items found.'"""
+        """JMESPath filter empties all results → 'No results found.'"""
         monkeypatch.setattr(
             "builtins.input", lambda *a: (_ for _ in ()).throw(EOFError)
         )
@@ -520,7 +530,7 @@ class TestFindPagination:
         )
 
         grey_output = " ".join(str(c) for c in mock_print_grey.call_args_list)
-        assert "No items found" in grey_output
+        assert "No results found" in grey_output
         assert [
             json.loads(c.args[0])["result"]["data"]
             for c in mock_questionary_print.call_args_list
@@ -591,7 +601,7 @@ class TestFindFilters:
     @pytest.mark.parametrize(
         ("params", "expected"),
         [
-            ("type=[Report,Notebook,]", "(Type eq 'Report' or Type eq 'Notebook')"),
+            ("type=[Report,Notebook]", "(Type eq 'Report' or Type eq 'Notebook')"),
             ("type=Dashboard", "Type eq 'Dashboard'"),
             ("item_type=dashboard", "Hierarchy/Item/Type eq 'dashboard'"),
             (
@@ -604,6 +614,23 @@ class TestFindFilters:
                 "Hierarchy/Workspace/DisplayName eq 'Sales, East [Dev]' and Type eq 'Report'",
             ),
             (
+                "workspace=[Finance, a=b],type=Report",
+                "(Hierarchy/Workspace/DisplayName eq 'Finance' or "
+                "Hierarchy/Workspace/DisplayName eq 'a=b') and Type eq 'Report'",
+            ),
+            (
+                "workspace=[Prod] Sales [EU]",
+                "Hierarchy/Workspace/DisplayName eq '[Prod] Sales [EU]'",
+            ),
+            (
+                "workspace=[Prod] Sales [EU], type=Report",
+                "Hierarchy/Workspace/DisplayName eq '[Prod] Sales [EU]' and Type eq 'Report'",
+            ),
+            (
+                "workspace=[Prod] Sales, type=Report",
+                "Hierarchy/Workspace/DisplayName eq '[Prod] Sales' and Type eq 'Report'",
+            ),
+            (
                 "type=table,item_type!=[lakehouse,SemanticModel]",
                 "Type eq 'table' and (Hierarchy/Item/Type ne 'lakehouse' and "
                 "Hierarchy/Item/Type ne 'SemanticModel')",
@@ -614,7 +641,7 @@ class TestFindFilters:
                 "'11111111-1111-1111-1111-111111111111') and Type eq 'workspaceapp'",
             ),
             (
-                "type=[dataagent,FutureType],endorsement!=[None,MasterData],"
+                "type=[dataagent,FutureType],endorsement!=[none,masterdata],"
                 "label!=44444444-4444-4444-4444-444444444444",
                 "(Type eq 'dataagent' or Type eq 'FutureType') and "
                 "(Endorsement ne 'None' and Endorsement ne 'MasterData') and "
@@ -645,7 +672,24 @@ class TestFindFilters:
             _build_search_payload(args, False)
         assert ErrorMessages.Find.empty_filter_value(key) in str(exc.value)
 
-    @pytest.mark.parametrize("params", ["bad,type=Table", "type=Table,broken", ""])
+    @pytest.mark.parametrize(
+        "params",
+        [
+            "bad,type=Table",
+            "type=Table,broken",
+            "",
+            ",workspace=Finance",
+            "workspace=Finance,",
+            "workspace=Finance, ,type=Report",
+            "workspace=Finance,,type=Report",
+            "workspace=[Finance,Sales",
+            "workspace=[Finance,Sales],extra",
+            "workspace=[Finance],extra",
+            "workspace=[Finance,Sales] extra",
+            "type=[Report,Notebook",
+            "type=[Report,Notebook],extra",
+        ],
+    )
     def test_reject_incomplete_filter_syntax(self, params: str) -> None:
         args = Namespace(search_text="sales", params=params)
         with pytest.raises(FabricCLIError, match="Invalid parameter format"):
@@ -888,6 +932,453 @@ class TestFindFilters:
         args = Namespace(command="find", output_format="text", long=long, query="[].id")
         _display_items(args, *_prepare_display_items(args, [{"id": "report-id"}]))
         assert mock_questionary_print.call_args_list[0].args[0] == "report-id"
+
+    def test_uniform_workspace_results_omit_nulls_and_ignore_governance(
+        self, mock_questionary_print
+    ) -> None:
+        ws_rows = [
+            {
+                "id": "11111111-1111-1111-1111-111111111111",
+                "type": "Workspace",
+                "catalogEntryType": "Workspace",
+                "displayName": "Finance",
+                "endorsement": {"status": "Certified"},
+                "sensitivityLabel": {
+                    "id": "44444444-4444-4444-4444-444444444444",
+                    "displayName": "Confidential",
+                },
+            }
+        ]
+        json_rows, _ = _prepare_display_items(
+            Namespace(long=True, output_format="json"), ws_rows
+        )
+        assert json_rows == [
+            {
+                "name": "Finance",
+                "id": "11111111-1111-1111-1111-111111111111",
+                "type": "Workspace",
+            }
+        ]
+        text_rows, _ = _prepare_display_items(
+            Namespace(long=False, output_format="text"), ws_rows
+        )
+        assert text_rows == [{"name": "Finance", "type": "Workspace"}]
+
+    def test_object_item_name_sublabel_parent_ids_score_and_highlights(
+        self, mock_questionary_print
+    ) -> None:
+        items = [
+            {
+                "id": "item1_tbl",
+                "type": "Table",
+                "catalogEntryType": "Object",
+                "displayName": "DimCustomer",
+                "@search.score": 0.87,
+                "@search.highlights": {"displayName": ["Dim<em>Customer</em>"]},
+                "hierarchy": {
+                    "workspace": {"id": "ws-1", "displayName": "Finance"},
+                    "item": {
+                        "id": "item-1",
+                        "displayName": "GoldLH",
+                        "type": "Lakehouse",
+                    },
+                    "object": {
+                        "id": "item1_dbo",
+                        "displayName": "dbo",
+                        "type": "Schema",
+                    },
+                },
+            },
+            {
+                "id": "rep-1",
+                "type": "Report",
+                "catalogEntryType": "FabricItem",
+                "displayName": "Monthly Revenue",
+                "@search.score": 0.92,
+                "hierarchy": {
+                    "workspace": {"id": "ws-1", "displayName": "Finance"},
+                    "workspaceApp": {"id": "app-1", "displayName": "Finance App"},
+                },
+                "endorsement": {"status": "Certified"},
+                "sensitivityLabel": {
+                    "id": "lbl-1",
+                    "displayName": "Finance",
+                    "parent": {"id": "lbl-0", "displayName": "Confidential"},
+                },
+            },
+        ]
+        compact_text, _ = _prepare_display_items(
+            Namespace(long=False, output_format="text"), items
+        )
+        assert compact_text[0]["item_type"] == "Lakehouse"
+        assert compact_text[0]["item_name"] == "GoldLH"
+        assert "Dim<em>Customer</em>" in compact_text[0]["highlights"]
+
+        long_json, _ = _prepare_display_items(
+            Namespace(long=True, output_format="json"), items
+        )
+        assert long_json[0]["item_name"] == "GoldLH"
+        assert long_json[0]["score"] == 0.87
+        assert long_json[0]["highlights"] == {"displayName": ["Dim<em>Customer</em>"]}
+        assert long_json[1]["sensitivity_label"] == "Confidential > Finance"
+        assert long_json[1]["sensitivity_label_id"] == "lbl-1"
+        assert long_json[1]["workspace_app"] == "Finance App"
+        assert long_json[1]["workspace_app_id"] == "app-1"
+        assert long_json[1]["score"] == 0.92
+        assert "highlights" not in long_json[1]
+
+    def test_filter_only_and_highlight_payload_and_continuation(self) -> None:
+        parser, _ = create_parser_and_subparsers()
+        args = parser.parse_args(["find", "-P", "type=Workspace", "--highlight"])
+        payload = _build_search_payload(args, False)
+        assert "search" not in payload
+        assert payload["filter"] == "Type eq 'Workspace'"
+        assert payload["highlight"] is True
+        next_payload = _next_page_payload("tok", payload)
+        assert next_payload == {"continuationToken": "tok", "pageSize": 1000}
+
+        empty_args = parser.parse_args(["find"])
+        with pytest.raises(FabricCLIError):
+            _build_search_payload(empty_args, False)
+
+    def test_interactive_summary_shows_approx_count_out_of_results(
+        self, mock_questionary_print
+    ) -> None:
+        args = Namespace(command="find", output_format="text", long=False)
+        rows = [{"name": f"R{i}", "type": "Report"} for i in range(3)]
+        _display_page(
+            args,
+            rows,
+            use_key_values=False,
+            has_more_pages=True,
+            total_count=0,
+            approx_count=420,
+        )
+        output = " ".join(str(c) for c in mock_questionary_print.call_args_list)
+        assert "Showing 3 out of ~420 results" in output
+
+    @pytest.mark.parametrize("long", [False, True])
+    def test_mixed_row_and_scalar_jmespath_does_not_crash_text_output(
+        self, long: bool, mock_questionary_print
+    ) -> None:
+        args = Namespace(
+            command="find",
+            long=long,
+            output_format="text",
+            query="[[0], 'summary']",
+        )
+        report = {"id": "report-id", "displayName": "Sales", "type": "Report"}
+        rows, use_kv = _prepare_display_items(args, [report])
+        assert not use_kv
+        _display_items(args, rows, use_kv)
+        mock_questionary_print.assert_called()
+
+    @pytest.mark.parametrize(
+        ("count", "approx_count", "expected"),
+        [
+            (3, 420, "Showing 3 out of ~420 results"),
+            (3, 3, "Showing 3 results (more available)"),
+            (5, 3, "Showing 5 results (more available)"),
+            (1, 1, "Showing 1 result (more available)"),
+            (3, None, "Showing 3 results (more available)"),
+        ],
+    )
+    def test_print_search_summary_requires_approx_greater_than_count(
+        self,
+        count: int,
+        approx_count: int | None,
+        expected: str,
+        mock_print_grey,
+    ) -> None:
+        _print_search_summary(count, has_more_pages=True, approx_count=approx_count)
+        grey_lines = [call.args[0] for call in mock_print_grey.call_args_list]
+        assert expected in grey_lines
+
+    def test_interactive_empty_final_page_emits_final_summary(
+        self, monkeypatch: pytest.MonkeyPatch, mock_questionary_print, mock_print_grey
+    ) -> None:
+        pages = iter(
+            [
+                (
+                    [
+                        {"id": "1", "displayName": "R1", "type": "Report"},
+                        {"id": "2", "displayName": "R2", "type": "Report"},
+                    ],
+                    "tok-2",
+                    None,
+                ),
+                ([], None, None),
+            ]
+        )
+        monkeypatch.setattr(
+            "fabric_cli.commands.find.fab_find._fetch_results",
+            lambda args, payload: next(pages),
+        )
+        monkeypatch.setattr("builtins.input", lambda *a: "")
+        args = Namespace(command="find", output_format="text", long=False)
+
+        _find_interactive(args, {"search": "sales", "pageSize": 30})
+
+        grey_lines = [call.args[0] for call in mock_print_grey.call_args_list]
+        assert "Showing 2 results (more available)" in grey_lines
+        assert "2 results found" in grey_lines
+
+    def test_interactive_filtered_empty_final_page_emits_final_summary(
+        self, monkeypatch: pytest.MonkeyPatch, mock_questionary_print, mock_print_grey
+    ) -> None:
+        pages = iter(
+            [
+                (
+                    [{"id": "1", "displayName": "R1", "type": "Report"}],
+                    "tok-2",
+                    None,
+                ),
+                (
+                    [{"id": "2", "displayName": "N1", "type": "Notebook"}],
+                    None,
+                    None,
+                ),
+            ]
+        )
+        monkeypatch.setattr(
+            "fabric_cli.commands.find.fab_find._fetch_results",
+            lambda args, payload: next(pages),
+        )
+        monkeypatch.setattr("builtins.input", lambda *a: "")
+        args = Namespace(
+            command="find",
+            output_format="text",
+            long=False,
+            query="[?type=='Report']",
+        )
+
+        _find_interactive(args, {"search": "sales", "pageSize": 30})
+
+        grey_lines = [call.args[0] for call in mock_print_grey.call_args_list]
+        assert "Showing 1 result (more available)" in grey_lines
+        assert "1 result found" in grey_lines
+
+    def test_interactive_interrupted_pagination_does_not_emit_final_summary(
+        self, monkeypatch: pytest.MonkeyPatch, mock_questionary_print, mock_print_grey
+    ) -> None:
+        monkeypatch.setattr(
+            "fabric_cli.commands.find.fab_find._fetch_results",
+            lambda args, payload: (
+                [{"id": "1", "displayName": "R1", "type": "Report"}],
+                "tok-2",
+                None,
+            ),
+        )
+        monkeypatch.setattr(
+            "builtins.input", lambda *a: (_ for _ in ()).throw(EOFError)
+        )
+        args = Namespace(command="find", output_format="text", long=False)
+
+        _find_interactive(args, {"search": "sales", "pageSize": 30})
+
+        grey_lines = [call.args[0] for call in mock_print_grey.call_args_list]
+        assert "Showing 1 result (more available)" in grey_lines
+        assert "1 result found" not in grey_lines
+
+    def test_interactive_scalar_query_empty_final_page_omits_row_summary(
+        self, monkeypatch: pytest.MonkeyPatch, mock_questionary_print, mock_print_grey
+    ) -> None:
+        pages = iter(
+            [
+                (
+                    [{"id": "1", "displayName": "R1", "type": "Report"}],
+                    "tok-2",
+                    None,
+                ),
+                ([], None, None),
+            ]
+        )
+        monkeypatch.setattr(
+            "fabric_cli.commands.find.fab_find._fetch_results",
+            lambda args, payload: next(pages),
+        )
+        monkeypatch.setattr("builtins.input", lambda *a: "")
+        args = Namespace(
+            command="find", output_format="text", long=False, query="[].id"
+        )
+
+        _find_interactive(args, {"search": "sales", "pageSize": 30})
+
+        grey_lines = [call.args[0] for call in mock_print_grey.call_args_list]
+        assert not any("found" in line for line in grey_lines)
+
+    def test_compact_text_truncates_long_highlights_and_item_name(
+        self, monkeypatch: pytest.MonkeyPatch, mock_questionary_print
+    ) -> None:
+        monkeypatch.setenv("COLUMNS", "80")
+        long_item_name = "L" * 80
+        long_highlight = "H" * 80
+        args = Namespace(command="find", output_format="text", long=False)
+        item = {
+            "id": "tbl-1",
+            "type": "Table",
+            "displayName": "Sales",
+            "@search.highlights": {"description": [long_highlight]},
+            "hierarchy": {
+                "workspace": {"id": "ws-1", "displayName": "Finance"},
+                "item": {
+                    "id": "lh-1",
+                    "type": "Lakehouse",
+                    "displayName": long_item_name,
+                },
+            },
+        }
+
+        _display_items(args, *_prepare_display_items(args, [item]))
+
+        rendered = "\n".join(
+            call.args[0] for call in mock_questionary_print.call_args_list
+        )
+        assert long_item_name not in rendered
+        assert long_highlight not in rendered
+        assert "…" in rendered
+
+    @pytest.mark.parametrize("body", ["[]", '"ok"', "null", "123"])
+    def test_parse_response_200_rejects_non_dict_json(self, body: str) -> None:
+        response = ApiResponse(200, body, body.encode(), CaseInsensitiveDict())
+        with pytest.raises(FabricCLIError) as exc:
+            _parse_response(response, Namespace())
+        assert exc.value.status_code == fab_constant.ERROR_INVALID_JSON
+        assert ErrorMessages.Common.invalid_json_format() in str(exc.value)
+
+    @pytest.mark.parametrize("body", ['["err"]', '"bad gateway"', "null", "500"])
+    def test_parse_response_non_200_handles_non_dict_json(self, body: str) -> None:
+        response = ApiResponse(500, body, body.encode(), CaseInsensitiveDict())
+        with pytest.raises(FabricCLIError) as exc:
+            _parse_response(response, Namespace())
+        assert exc.value.status_code == fab_constant.ERROR_UNEXPECTED_ERROR
+        assert ErrorMessages.Find.search_failed(body) in str(exc.value)
+
+    def test_fetch_results_treats_null_value_as_empty_list(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        body = '{"value": null}'
+        monkeypatch.setattr(
+            "fabric_cli.commands.find.fab_find.catalog_api.search",
+            lambda args, payload: ApiResponse(
+                200, body, body.encode(), CaseInsensitiveDict()
+            ),
+        )
+        items, token, approx = _fetch_results(Namespace(), {"search": "sales"})
+        assert items == []
+        assert token is None
+        assert approx is None
+
+    @pytest.mark.parametrize("raw_value", ["bad", {}, 42, True])
+    def test_fetch_results_rejects_non_list_value(
+        self, raw_value, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        body = json.dumps({"value": raw_value})
+        monkeypatch.setattr(
+            "fabric_cli.commands.find.fab_find.catalog_api.search",
+            lambda args, payload: ApiResponse(
+                200, body, body.encode(), CaseInsensitiveDict()
+            ),
+        )
+        with pytest.raises(FabricCLIError) as exc:
+            _fetch_results(Namespace(), {"search": "sales"})
+        assert exc.value.status_code == fab_constant.ERROR_INVALID_ENTRIES_FORMAT
+        assert ErrorMessages.Common.invalid_entries_format() in str(exc.value)
+
+    @pytest.mark.parametrize(
+        "malformed_items",
+        [
+            ["not-a-dict"],
+            [{"hierarchy": "bad"}],
+            [{"hierarchy": {"workspace": "Finance"}}],
+            [{"hierarchy": {"item": 123}}],
+            [{"hierarchy": {"object": []}}],
+            [{"hierarchy": {"workspaceApp": "App"}}],
+            [{"endorsement": "Certified"}],
+            [{"sensitivityLabel": "Confidential"}],
+            [{"sensitivityLabel": {"parent": "Confidential"}}],
+        ],
+    )
+    def test_prepare_display_items_rejects_malformed_entry_shapes(
+        self, malformed_items: list
+    ) -> None:
+        with pytest.raises(FabricCLIError) as exc:
+            _prepare_display_items(
+                Namespace(long=True, output_format="json"), malformed_items
+            )
+        assert exc.value.status_code == fab_constant.ERROR_INVALID_ENTRIES_FORMAT
+        assert ErrorMessages.Common.invalid_entries_format() in str(exc.value)
+
+    def test_empty_strings_and_empty_hierarchy_nodes_are_normalized_and_omitted(
+        self,
+    ) -> None:
+        item = {
+            "id": "rep-1",
+            "type": "Report",
+            "displayName": "Sales",
+            "workspaceName": "",
+            "workspaceId": "",
+            "endorsement": {"status": ""},
+            "sensitivityLabel": {
+                "id": "",
+                "displayName": "",
+                "parent": {"id": "", "displayName": ""},
+            },
+            "hierarchy": {
+                "workspace": {"id": "", "displayName": ""},
+                "workspaceApp": {"id": "", "displayName": ""},
+                "item": {"type": "", "displayName": None, "id": ""},
+                "object": {"type": None, "displayName": "", "id": None},
+            },
+        }
+        long_json, _ = _prepare_display_items(
+            Namespace(long=True, output_format="json"), [item]
+        )
+        assert long_json == [{"name": "Sales", "id": "rep-1", "type": "Report"}]
+
+        compact_text, _ = _prepare_display_items(
+            Namespace(long=False, output_format="text"), [item]
+        )
+        assert compact_text == [{"name": "Sales", "type": "Report"}]
+
+    def test_workspace_entry_never_exposes_containing_workspace_fields(self) -> None:
+        ws_entry = {
+            "id": "ws-1",
+            "type": "Workspace",
+            "catalogEntryType": "Workspace",
+            "displayName": "Finance",
+            "workspaceId": "ws-1",
+            "workspaceName": "Finance",
+            "hierarchy": {
+                "workspace": {"id": "ws-1", "displayName": "Finance"},
+            },
+        }
+        long_json, _ = _prepare_display_items(
+            Namespace(long=True, output_format="json"), [ws_entry]
+        )
+        assert long_json == [{"name": "Finance", "id": "ws-1", "type": "Workspace"}]
+
+        compact_text, _ = _prepare_display_items(
+            Namespace(long=False, output_format="text"), [ws_entry]
+        )
+        assert compact_text == [{"name": "Finance", "type": "Workspace"}]
+
+    @pytest.mark.parametrize(
+        "params",
+        [
+            "type=[Report,,Notebook]",
+            "type=[Report,Notebook,]",
+            "endorsement=Certifed",
+            "label=not-a-guid",
+            "endorsement=[Promoted,Certified,MasterData,None],endorsement!=[Promoted,Certified]",
+        ],
+    )
+    def test_offline_param_validation_rejects_bad_values_and_caps(
+        self, params: str
+    ) -> None:
+        args = Namespace(search_text="sales", params=params)
+        with pytest.raises(FabricCLIError):
+            _build_search_payload(args, False)
 
 
 class TestFindCatalogEntries:

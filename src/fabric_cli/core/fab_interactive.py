@@ -29,7 +29,11 @@ class FindCompleter(Completer):
         self, document: Document, complete_event: CompleteEvent
     ) -> Iterator[Completion]:
         """Complete the filter at the cursor without modifying the search text."""
-        _, prefix, _, words, _ = argcomplete.split_line(document.text_before_cursor)
+        prequote, prefix, _, words, _ = argcomplete.split_line(
+            document.text_before_cursor
+        )
+        if not prequote and document.text_before_cursor.endswith(("'", '"')):
+            return
         if not words or words[0] != "find":
             return
         if prefix.startswith(("--params=", "-P=")):

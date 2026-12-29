@@ -44,6 +44,10 @@ def register_parser(subparsers: _SubParsersAction) -> None:
         "$ find 'sales' -P type=WorkspaceApp,label=44444444-4444-4444-4444-444444444444 -l\n",
         "# combine filters with repeated -P flags",
         "$ find 'finance' -P type=[Warehouse,Lakehouse] -P workspace=Finance -l\n",
+        "# filter-only search without search text",
+        "$ find -P type=Workspace\n",
+        "# include matched text snippets (@search.highlights)",
+        "$ find 'revenue' --highlight\n",
         "# filter results client-side with JMESPath",
         "$ find 'sales' -q \"[?type=='Report']\"\n",
         "# count matches (per page in the interactive shell)",
@@ -62,7 +66,9 @@ def register_parser(subparsers: _SubParsersAction) -> None:
     parser.add_argument(
         "search_text",
         metavar="query",
-        help="Search names and descriptions. Items and workspace apps also match workspace names. Tables also match paths and column names and descriptions.",
+        nargs="?",
+        default=None,
+        help="Optional search text (required unless -P is supplied). Search names and descriptions. Items and workspace apps also match workspace names. Tables also match paths and column names and descriptions.",
     )
     params_arg = parser.add_argument(
         "-P",
@@ -74,6 +80,11 @@ def register_parser(subparsers: _SubParsersAction) -> None:
         help="Server-side filters: type, item_type (owning item type), workspace (ID or full name where available), endorsement, label (sensitivity label ID). Repeat -P or separate filters with commas. All filters must match. Use = to include or != to exclude, e.g. type!=[Report,Notebook].",
     )
     params_arg.completer = complete_find_params
+    parser.add_argument(
+        "--highlight",
+        action="store_true",
+        help="Include matched text snippets (@search.highlights) in results.",
+    )
     parser.add_argument(
         "-l",
         "--long",

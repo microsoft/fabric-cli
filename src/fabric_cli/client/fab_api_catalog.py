@@ -21,14 +21,16 @@ def search(args: Namespace, payload: dict) -> ApiResponse:
     Args:
         args: Namespace with request configuration
         payload: Dict with search request body:
-            - search: Text to match against catalog metadata
+            - search: Optional text to match against catalog metadata (omitted for filter-only queries)
             - pageSize: Number of results per page
-            - continuationToken: Token for pagination, without search or filter
+            - continuationToken: Token for pagination, without search, filter, or highlight
             - filter: OData filter string, e.g., "Type eq 'Report' or Type eq 'Lakehouse'"
+            - highlight: Optional boolean requesting @search.highlights snippets (initial request only)
 
     Returns:
         ApiResponse with search results containing:
-            - value: List of catalog entries
+            - value: List of catalog entries (including optional @search.score and @search.highlights)
+            - @search.approxCount: Approximate total match count (before extra permission checks)
             - continuationToken: Token for next page (if more results exist)
     """
     args.uri = "catalog/search"
