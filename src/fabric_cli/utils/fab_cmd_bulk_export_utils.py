@@ -151,9 +151,6 @@ def _validate_definition_parts_paths_are_under_export_path(
     """Validate that all definition part paths concatenated with the export path are under the export path to prevent path traversal issues."""
     for part in item_def.get("definitionParts", []):
         part_path = part.get("path", "").lstrip("/")
-        full_export_path = os.path.abspath(os.path.join(export_path, part_path))
-        if not full_export_path.startswith(os.path.abspath(export_path) + os.sep):
-            raise FabricCLIError(
-                BulkExportErrors.path_mismatch_full_export_path(),
-                fab_constant.ERROR_INVALID_DEFINITION_PAYLOAD,
-            )
+        utils_export.ensure_local_path_within(
+            export_path, os.path.join(export_path, part_path)
+        )

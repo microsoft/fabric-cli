@@ -121,6 +121,7 @@ def export_single_item(
             _to_path = export_path["path"]
 
             if export_path["type"] == "local":
+                utils_export.ensure_local_path_within(original_path, _to_path)
                 os.makedirs(_to_path, exist_ok=True)
             fab_ui.print_grey(f"Exporting '{args.from_path}' → '{_to_path}'...")
             utils_export.export_json_parts(args, item_def["definition"], export_path)
