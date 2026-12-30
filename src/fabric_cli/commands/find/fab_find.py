@@ -739,6 +739,47 @@ def _prepare_display_items(args: Namespace, items: list[Any]) -> tuple[list[Any]
             return query_result, False
         display_items = query_result
 
+        # Recompute set-scoped optional columns on retained rows so row-preserving
+        # filters do not leak empty compact columns or null/"" JSON fields.
+        absent_keys: set[str] = set()
+        if has_workspace and not any(
+            row.get("workspace") is not None for row in display_items
+        ):
+            has_workspace = False
+            absent_keys.add("workspace")
+        if has_workspace_id and not any(
+            row.get("workspace_id") is not None for row in display_items
+        ):
+            has_workspace_id = False
+            absent_keys.add("workspace_id")
+        if has_descriptions and not any(
+            row.get("description") for row in display_items
+        ):
+            has_descriptions = False
+            absent_keys.add("description")
+        if has_parent_items and not any(
+            row.get(k) is not None
+            for row in display_items
+            for k in ("parent_item_type", "parent_item_name", "parent_item_id")
+        ):
+            has_parent_items = False
+            absent_keys.update(("parent_item_type", "parent_item_id"))
+        if has_parent_item_names and not any(
+            row.get("parent_item_name") is not None for row in display_items
+        ):
+            has_parent_item_names = False
+            absent_keys.add("parent_item_name")
+        if has_highlights and not any(row.get("highlights") for row in display_items):
+            has_highlights = False
+        for name in present_columns:
+            if not any(row.get(name) is not None for row in display_items):
+                absent_keys.add(name)
+        if absent_keys:
+            display_items = [
+                {k: v for k, v in row.items() if k not in absent_keys}
+                for row in display_items
+            ]
+
     output_format = getattr(args, "output_format", None) or fab_state_config.get_config(
         fab_constant.FAB_OUTPUT_FORMAT
     )

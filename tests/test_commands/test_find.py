@@ -1442,6 +1442,192 @@ class TestFindFilters:
         )
         assert compact_text == [{"name": "Finance", "type": "Workspace"}]
 
+    @staticmethod
+    def _mixed_query_items() -> list[dict]:
+        return [
+            {
+                "id": "rep-1",
+                "type": "Report",
+                "catalogEntryType": "FabricItem",
+                "displayName": "Monthly Revenue",
+                "description": "Revenue summary",
+                "@search.score": 0.0,
+                "@search.highlights": {"displayName": ["Monthly <em>Revenue</em>"]},
+                "endorsement": {"status": "Certified"},
+                "sensitivityLabel": {
+                    "id": "lbl-1",
+                    "displayName": "Confidential",
+                },
+                "hierarchy": {
+                    "workspace": {"id": "ws-1", "displayName": "Finance"},
+                    "workspaceApp": {"id": "app-1", "displayName": "Finance App"},
+                },
+            },
+            {
+                "id": "tbl-1",
+                "type": "Table",
+                "catalogEntryType": "Object",
+                "displayName": "DimCustomer",
+                "hierarchy": {
+                    "workspace": {"id": "ws-1", "displayName": "Finance"},
+                    "item": {
+                        "id": "lh-1",
+                        "displayName": "GoldLH",
+                        "type": "Lakehouse",
+                    },
+                    "object": {
+                        "id": "sch-1",
+                        "displayName": "dbo",
+                        "type": "Schema",
+                    },
+                },
+            },
+            {
+                "id": "ws-1",
+                "type": "Workspace",
+                "catalogEntryType": "Workspace",
+                "displayName": "Finance",
+            },
+        ]
+
+    @pytest.mark.parametrize("query", ["[?type=='Workspace']", "[2]"])
+    def test_row_preserving_query_prunes_absent_columns_for_workspace_subset(
+        self, query: str
+    ) -> None:
+        items = self._mixed_query_items()
+
+        compact_json, compact_json_kv = _prepare_display_items(
+            Namespace(long=False, output_format="json", query=query), items
+        )
+        assert not compact_json_kv
+        assert compact_json == [{"name": "Finance", "type": "Workspace", "id": "ws-1"}]
+
+        long_json, long_json_kv = _prepare_display_items(
+            Namespace(long=True, output_format="json", query=query), items
+        )
+        assert not long_json_kv
+        assert long_json == [{"name": "Finance", "id": "ws-1", "type": "Workspace"}]
+
+        compact_text, compact_text_kv = _prepare_display_items(
+            Namespace(long=False, output_format="text", query=query), items
+        )
+        assert not compact_text_kv
+        assert compact_text == [{"name": "Finance", "type": "Workspace"}]
+
+    def test_row_preserving_query_prunes_parent_columns_and_preserves_falsy_score(
+        self,
+    ) -> None:
+        items = self._mixed_query_items()
+        query = "[?type=='Report']"
+
+        long_json, long_json_kv = _prepare_display_items(
+            Namespace(long=True, output_format="json", query=query), items
+        )
+        assert not long_json_kv
+        assert long_json == [
+            {
+                "name": "Monthly Revenue",
+                "id": "rep-1",
+                "type": "Report",
+                "workspace": "Finance",
+                "workspace_id": "ws-1",
+                "description": "Revenue summary",
+                "endorsement": "Certified",
+                "sensitivity_label": "Confidential",
+                "sensitivity_label_id": "lbl-1",
+                "workspace_app": "Finance App",
+                "workspace_app_id": "app-1",
+                "score": 0.0,
+                "highlights": {"displayName": ["Monthly <em>Revenue</em>"]},
+            }
+        ]
+
+        compact_json, compact_json_kv = _prepare_display_items(
+            Namespace(long=False, output_format="json", query=query), items
+        )
+        assert not compact_json_kv
+        assert compact_json == [
+            {
+                "name": "Monthly Revenue",
+                "type": "Report",
+                "workspace": "Finance",
+                "description": "Revenue summary",
+                "id": "rep-1",
+                "workspace_id": "ws-1",
+                "highlights": {"displayName": ["Monthly <em>Revenue</em>"]},
+            }
+        ]
+
+        compact_text, compact_text_kv = _prepare_display_items(
+            Namespace(long=False, output_format="text", query=query), items
+        )
+        assert not compact_text_kv
+        assert compact_text == [
+            {
+                "name": "Monthly Revenue",
+                "type": "Report",
+                "workspace": "Finance",
+                "description": "Revenue summary",
+                "highlights": "displayName: Monthly <em>Revenue</em>",
+            }
+        ]
+
+        # Retaining a table without a parent_item_name prunes parent_item_name
+        # while keeping parent_item_type and parent_item_id.
+        tables = [
+            items[1],
+            {
+                "id": "tbl-2",
+                "type": "Table",
+                "catalogEntryType": "Object",
+                "displayName": "FactSales",
+                "hierarchy": {
+                    "item": {"id": "sm-1", "type": "SemanticModel"},
+                },
+            },
+        ]
+        table_json, _ = _prepare_display_items(
+            Namespace(long=False, output_format="json", query="[?id=='tbl-2']"),
+            tables,
+        )
+        assert table_json == [
+            {
+                "name": "FactSales",
+                "type": "Table",
+                "id": "tbl-2",
+                "parent_item_type": "SemanticModel",
+                "parent_item_id": "sm-1",
+            }
+        ]
+        table_text, _ = _prepare_display_items(
+            Namespace(long=False, output_format="text", query="[?id=='tbl-2']"),
+            tables,
+        )
+        assert table_text == [
+            {
+                "name": "FactSales",
+                "type": "Table",
+                "parent_item_type": "SemanticModel",
+            }
+        ]
+
+    @pytest.mark.parametrize("long", [False, True])
+    @pytest.mark.parametrize("output_format", ["json", "text"])
+    def test_explicit_projection_preserves_null_keys(
+        self, long: bool, output_format: str
+    ) -> None:
+        items = self._mixed_query_items()
+        rows, use_kv = _prepare_display_items(
+            Namespace(
+                long=long,
+                output_format=output_format,
+                query="[?type=='Workspace'].{name: name, workspace: workspace}",
+            ),
+            items,
+        )
+        assert not use_kv
+        assert rows == [{"name": "Finance", "workspace": None}]
+
     @pytest.mark.parametrize(
         "params",
         [
