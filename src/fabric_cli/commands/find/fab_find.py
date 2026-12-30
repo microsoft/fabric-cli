@@ -20,10 +20,8 @@ from fabric_cli.core.fab_exceptions import FabricCLIError
 from fabric_cli.errors import ErrorMessages
 from fabric_cli.utils import fab_jmespath as utils_jmespath
 from fabric_cli.utils import fab_ui as utils_ui
+from fabric_cli.utils import fab_util as utils
 
-_GUID_PATTERN = re.compile(
-    r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
-)
 _KEY_OP_PATTERN = re.compile(r"([\w.]+)(!?=)")
 _CANONICAL_ENDORSEMENTS = {
     "promoted": "Promoted",
@@ -34,8 +32,7 @@ _CANONICAL_ENDORSEMENTS = {
 _FILTER_LIMITS = {
     "type": 500,
     "parent_item_type": 500,
-    "workspace_id": 12,
-    "workspace_name": 12,
+    "workspace": 12,
     "endorsement": 5,
     "label": 12,
 }
@@ -318,11 +315,11 @@ def _build_filter_clauses(args: Namespace) -> list[str]:
             value = raw
             prop = FILTER_PROPERTIES[clean_key]
             if clean_key == "workspace":
-                if _GUID_PATTERN.fullmatch(value):
-                    prop = "Hierarchy/Workspace/Id"
-                    counts["workspace_id"] += 1
-                else:
-                    counts["workspace_name"] += 1
+                if not utils.is_valid_guid(value):
+                    raise FabricCLIError(
+                        ErrorMessages.Find.invalid_workspace_guid(value),
+                        fab_constant.ERROR_INVALID_INPUT,
+                    )
             elif clean_key == "endorsement":
                 canonical = _CANONICAL_ENDORSEMENTS.get(value.lower())
                 if canonical is None:
@@ -331,73 +328,26 @@ def _build_filter_clauses(args: Namespace) -> list[str]:
                         fab_constant.ERROR_INVALID_INPUT,
                     )
                 value = canonical
-                counts["endorsement"] += 1
             elif clean_key == "label":
-                if not _GUID_PATTERN.fullmatch(value):
+                if not utils.is_valid_guid(value):
                     raise FabricCLIError(
                         ErrorMessages.Find.invalid_label_guid(value),
                         fab_constant.ERROR_INVALID_INPUT,
                     )
-                counts["label"] += 1
-            else:
-                counts[clean_key] += 1
+            counts[clean_key] += 1
             comparisons.append(f"{prop} {operator} {_quote_filter_value(value)}")
         joiner = " or " if operator == "eq" else " and "
         clause = joiner.join(comparisons)
         filters.append(f"({clause})" if len(comparisons) > 1 else clause)
 
-    for bucket, limit in _FILTER_LIMITS.items():
-        if counts[bucket] > limit:
-            label_key = "workspace" if bucket.startswith("workspace_") else bucket
+    for key, limit in _FILTER_LIMITS.items():
+        if counts[key] > limit:
             raise FabricCLIError(
-                ErrorMessages.Find.too_many_filter_values(label_key, limit),
+                ErrorMessages.Find.too_many_filter_values(key, limit),
                 fab_constant.ERROR_INVALID_INPUT,
             )
 
     return filters
-
-
-def _matching_closing_bracket(value: str) -> int | None:
-    """Return the index of the ']' that closes value[0] == '[', or None if unclosed."""
-    depth = 0
-    for idx, ch in enumerate(value):
-        if ch == "[":
-            depth += 1
-        elif ch == "]":
-            depth -= 1
-            if depth == 0:
-                return idx
-    return None
-
-
-def _has_balanced_brackets(text: str) -> bool:
-    """Return True when '[' and ']' in text are balanced without underflow."""
-    depth = 0
-    for ch in text:
-        if ch == "[":
-            depth += 1
-        elif ch == "]":
-            depth -= 1
-            if depth < 0:
-                return False
-    return depth == 0
-
-
-def _split_list_elements(inner: str) -> list[str]:
-    """Split a bracketed list body on top-level commas."""
-    parts: list[str] = []
-    start = 0
-    depth = 0
-    for idx, ch in enumerate(inner):
-        if ch == "[":
-            depth += 1
-        elif ch == "]":
-            depth = max(0, depth - 1)
-        elif ch == "," and depth == 0:
-            parts.append(inner[start:idx].strip())
-            start = idx + 1
-    parts.append(inner[start:].strip())
-    return parts
 
 
 def _split_param_values(key: str, value: str) -> list[str]:
@@ -409,49 +359,31 @@ def _split_param_values(key: str, value: str) -> list[str]:
             fab_constant.ERROR_INVALID_INPUT,
         )
     if value.startswith("["):
-        close_idx = _matching_closing_bracket(value)
-        if close_idx is None:
+        if not value.endswith("]"):
             raise FabricCLIError(
                 ErrorMessages.Common.invalid_parameter_format(f"{key}={value}"),
                 fab_constant.ERROR_INVALID_INPUT,
             )
-        inner = value[1:close_idx]
-        if close_idx == len(value) - 1:
-            if not inner.strip():
-                raise FabricCLIError(
-                    ErrorMessages.Find.empty_filter_value(key),
-                    fab_constant.ERROR_INVALID_INPUT,
-                )
-            parts = _split_list_elements(inner)
-            if any(not part for part in parts):
-                raise FabricCLIError(
-                    ErrorMessages.Find.empty_list_element(key),
-                    fab_constant.ERROR_INVALID_INPUT,
-                )
-            if key != "workspace" and any(
-                char in part for part in parts for char in "[]"
-            ):
-                raise FabricCLIError(
-                    ErrorMessages.Common.invalid_parameter_format(f"{key}={value}"),
-                    fab_constant.ERROR_INVALID_INPUT,
-                )
-            return parts
-
-        trailing = value[close_idx + 1 :]
-        if (
-            key != "workspace"
-            or not inner.strip()
-            or "," in inner
-            or trailing.lstrip().startswith(",")
-            or not _has_balanced_brackets(trailing)
-        ):
+        inner = value[1:-1]
+        if not inner.strip():
+            raise FabricCLIError(
+                ErrorMessages.Find.empty_filter_value(key),
+                fab_constant.ERROR_INVALID_INPUT,
+            )
+        parts = [part.strip() for part in inner.split(",")]
+        if any(not part for part in parts):
+            raise FabricCLIError(
+                ErrorMessages.Find.empty_list_element(key),
+                fab_constant.ERROR_INVALID_INPUT,
+            )
+        if any(char in part for part in parts for char in "[]"):
             raise FabricCLIError(
                 ErrorMessages.Common.invalid_parameter_format(f"{key}={value}"),
                 fab_constant.ERROR_INVALID_INPUT,
             )
-        return [value]
+        return parts
 
-    if key != "workspace" and any(char in value for char in "[],"):
+    if any(char in value for char in "[],"):
         raise FabricCLIError(
             ErrorMessages.Common.invalid_parameter_format(f"{key}={value}"),
             fab_constant.ERROR_INVALID_INPUT,
@@ -512,7 +444,7 @@ def _parse_response(response: ApiResponse, args: Namespace) -> dict:
         if isinstance(raw_error_code, str) and raw_error_code
         else fab_constant.ERROR_UNEXPECTED_ERROR
     )
-    if error_code == "TypeNotFound":
+    if error_code == fab_constant.ERROR_TYPE_NOT_FOUND:
         message = _type_error_message(args, message)
     raise FabricCLIError(
         ErrorMessages.Find.search_failed(message),

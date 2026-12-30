@@ -1,6 +1,12 @@
 # Copyright (c) Microsoft Corporation.
 # Licensed under the MIT License.
 
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
 import argcomplete
 import pytest
 from prompt_toolkit.buffer import Buffer
@@ -11,11 +17,18 @@ from fabric_cli.core.completers.fab_find_completers import complete_find_params
 from fabric_cli.core.fab_interactive import FindCompleter
 from fabric_cli.core.fab_parser_setup import create_parser_and_subparsers
 
+_PS_COMPLETION_SCRIPT = (
+    Path(__file__).resolve().parents[2]
+    / "scripts"
+    / "completion"
+    / "fab_completion.ps1"
+)
+
 
 def test_shell_completes_documented_type_after_another_filter() -> None:
     parser, _ = create_parser_and_subparsers()
     finder = argcomplete.CompletionFinder(parser)
-    line = "find sales -P workspace=Finance,type=Postgre"
+    line = "find sales -P workspace=11111111-1111-1111-1111-111111111111,type=Postgre"
     completion = finder.rl_complete(line, 0)
     assert completion is not None
     assert completion.rstrip() == line + "SQLDatabase"
@@ -82,3 +95,109 @@ def test_interactive_completion_works_inside_open_quotes(
     )
     buffer.apply_completion(next(matches))
     assert buffer.text == line + suffix
+
+
+@pytest.mark.parametrize(
+    ("line", "argcomplete_output", "expected_result"),
+    [
+        (
+            "fab find sales -P type=Table,parent_item_type=La",
+            "type=Table,parent_item_type=Lakehouse",
+            "fab find sales -P type=Table,parent_item_type=Lakehouse",
+        ),
+        (
+            "fab find sales -P type=[Report,La",
+            "type=[Report,Lakehouse]",
+            "fab find sales -P type=[Report,Lakehouse]",
+        ),
+        (
+            "fab find sales --params=type=[Report,La",
+            "--params=type=[Report,Lakehouse]",
+            "fab find sales --params=type=[Report,Lakehouse]",
+        ),
+        (
+            "fab find sales -P type=Table,endorsem",
+            "type=Table,endorsement=",
+            "fab find sales -P type=Table,endorsement=",
+        ),
+        (
+            "fab find sales -P 'type=[Report,La",
+            "type=[Report,Lakehouse]",
+            "fab find sales -P type=[Report,Lakehouse]",
+        ),
+    ],
+)
+def test_powershell_completion_trims_full_argcomplete_reply_to_replaced_span(
+    line: str, argcomplete_output: str, expected_result: str
+) -> None:
+    """Reproduce argcomplete 3.8 returning the full filter despite COMP_WORDBREAKS."""
+    shell = shutil.which("pwsh") or shutil.which("powershell")
+    if shell is None:
+        pytest.skip("PowerShell is not available on PATH")
+
+    ps_command = (
+        f". '{_PS_COMPLETION_SCRIPT}'; "
+        f"function fab {{ Set-Content -Path $env:_ARGCOMPLETE_STDOUT_FILENAME -Value '{argcomplete_output}' }}; "
+        f'$line = "{line}"; '
+        "$res = TabExpansion2 -inputScript $line -cursorColumn $line.Length; "
+        "if ($res.CompletionMatches.Count -eq 0) { exit 2 }; "
+        "$m = $res.CompletionMatches[0].CompletionText; "
+        "$after = $line.Substring(0, $res.ReplacementIndex) + $m + "
+        "$line.Substring($res.ReplacementIndex + $res.ReplacementLength); "
+        "Write-Output $after"
+    )
+    proc = subprocess.run(
+        [shell, "-NoProfile", "-Command", ps_command],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.strip() == expected_result
+
+
+@pytest.mark.parametrize(
+    ("line", "expected_result"),
+    [
+        (
+            "fab find sales -P type=Table,parent_item_type=La",
+            "fab find sales -P type=Table,parent_item_type=Lakehouse",
+        ),
+        (
+            "fab find sales -P type=[Report,La",
+            "fab find sales -P type=[Report,Lakehouse]",
+        ),
+    ],
+)
+def test_powershell_completion_end_to_end_with_installed_fab(
+    line: str, expected_result: str
+) -> None:
+    shell = shutil.which("pwsh") or shutil.which("powershell")
+    if shell is None:
+        pytest.skip("PowerShell is not available on PATH")
+
+    env = os.environ.copy()
+    scripts_dir = str(Path(sys.executable).parent)
+    env["PATH"] = f"{scripts_dir}{os.pathsep}{env.get('PATH', '')}"
+
+    ps_command = (
+        f". '{_PS_COMPLETION_SCRIPT}'; "
+        f"$line = '{line}'; "
+        "$res = TabExpansion2 -inputScript $line -cursorColumn $line.Length; "
+        "if ($res.CompletionMatches.Count -eq 0) { exit 2 }; "
+        "$m = $res.CompletionMatches[0].CompletionText; "
+        "$after = $line.Substring(0, $res.ReplacementIndex) + $m + "
+        "$line.Substring($res.ReplacementIndex + $res.ReplacementLength); "
+        "Write-Output $after"
+    )
+    proc = subprocess.run(
+        [shell, "-NoProfile", "-Command", ps_command],
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=30,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.strip() == expected_result

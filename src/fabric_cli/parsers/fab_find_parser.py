@@ -6,7 +6,6 @@
 from argparse import Namespace, _SubParsersAction
 
 from fabric_cli.core.completers.fab_find_completers import complete_find_params
-from fabric_cli.utils import fab_error_parser as utils_error_parser
 from fabric_cli.utils import fab_ui as utils_ui
 from fabric_cli.utils.fab_lazy_load import lazy_command
 
@@ -33,17 +32,17 @@ def register_parser(subparsers: _SubParsersAction) -> None:
         "# find a workspace and its ID",
         "$ find '\"Finance\"' -P type=Workspace -l\n",
         "# search for multiple item types (bracket syntax)",
-        "$ find 'dashboard' -P type=[Report,SemanticModel]\n",
+        "$ find 'dashboard' -P 'type=[Report,SemanticModel]'\n",
         "# exclude a type",
         "$ find 'data' -P type!=Dashboard\n",
         "# exclude multiple types",
-        "$ find 'data' -P type!=[Dashboard,Datamart]\n",
+        "$ find 'data' -P 'type!=[Dashboard,Datamart]'\n",
         "# find certified or promoted items",
-        "$ find 'sales' -P endorsement=[Certified,Promoted]\n",
+        "$ find 'sales' -P 'endorsement=[Certified,Promoted]'\n",
         "# find workspace apps with a specific sensitivity label",
         "$ find 'sales' -P type=WorkspaceApp,label=44444444-4444-4444-4444-444444444444 -l\n",
         "# combine filters with repeated -P flags",
-        "$ find 'finance' -P type=[Warehouse,Lakehouse] -P workspace=Finance -l\n",
+        "$ find 'finance' -P 'type=[Warehouse,Lakehouse]' -P workspace=7f2c8a91-3b4d-4e5f-a6b7-c8d9e0f1a2b3 -l\n",
         "# filter-only search without search text",
         "$ find -P type=Workspace\n",
         "# include matched text snippets (@search.highlights)",
@@ -77,7 +76,7 @@ def register_parser(subparsers: _SubParsersAction) -> None:
         action="append",
         nargs="?",
         const="",
-        help="Server-side filters: type, parent_item_type (containing item type), workspace (ID or full name where available), endorsement, label (sensitivity label ID). Repeat -P or separate filters with commas. All filters must match. Use = to include or != to exclude, e.g. type!=[Report,Notebook].",
+        help="Server-side filters: type, parent_item_type (parent item type), workspace (workspace ID), endorsement, label (sensitivity label ID). Repeat -P or separate filters with commas. All filters must match. Use = to include or != to exclude, e.g. 'type!=[Report,Notebook]'.",
     )
     params_arg.completer = complete_find_params
     parser.add_argument(
@@ -98,7 +97,10 @@ def register_parser(subparsers: _SubParsersAction) -> None:
         help="Apply a JMESPath query to the returned results. You can select IDs without -l. Explicit projections control the output layout even with -l.",
     )
 
-    parser.usage = f"{utils_error_parser.get_usage_prog(parser)}"
+    parser.usage = (
+        "find [query] [-P <filters>]... [--highlight] [-l] [-q <jmespath>] "
+        "[--output_format] [--json]"
+    )
     parser.set_defaults(
         func=lazy_command("fabric_cli.commands.find.fab_find", "find_command")
     )

@@ -23,6 +23,10 @@ class FindErrors:
         )
 
     @staticmethod
+    def invalid_workspace_guid(value: str) -> str:
+        return f"'{value}' isn't a valid workspace GUID."
+
+    @staticmethod
     def invalid_label_guid(value: str) -> str:
         return f"'{value}' isn't a valid sensitivity label GUID."
 

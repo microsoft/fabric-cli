@@ -11,7 +11,7 @@ fab find [query] [-P <params>]... [--highlight] [-l] [-q <jmespath>] [--json]
 **Parameters:**
 
 - `[query]`: Optional search text (required unless `-P` is supplied). Searches display names and descriptions. Items and workspace apps also match the workspace name. Tables also match their path and column names and descriptions. A column match returns the containing table. Wrap a phrase in double quotes to match it exactly. Omit `[query]` with `-P` to run a filter-only search.
-- `-P, --params`: Filter results on the server. Repeat `-P` or separate filters with commas. Results must satisfy every filter, even if you repeat a key. Use `type=[Report,Notebook]` to match either type or `type!=[Report,Notebook]` to exclude both. Empty assignments, empty list elements, unrecognized endorsement values, invalid label GUIDs, and over-limit value counts are rejected before the CLI sends a request.
+- `-P, --params`: Filter results on the server. Repeat `-P` or separate filters with commas. Results must satisfy every filter, even if you repeat a key. Use `'type=[Report,Notebook]'` to match either type or `'type!=[Report,Notebook]'` to exclude both (quote bracketed filters in shells such as Zsh). Empty assignments, empty list elements, unrecognized endorsement values, invalid workspace or label GUIDs, and over-limit value counts are rejected before the CLI sends a request.
 - `--highlight`: Request matched text snippets (`@search.highlights`) on the initial search request and display them under `highlights`.
 - `-l, --long`: Show one block of key-value pairs per result, including full names, IDs, descriptions, parent item and immediate parent object fields, governance metadata, and `@search.score` when present. Text output omits empty fields and uses the same layout on screen, in a pipe, or in a file.
 - `-q, --query`: Apply a JMESPath expression to the results. Filtering whole results keeps the selected layout. If you select fields or compute a value, the query controls the layout. Use `-l` to make detailed fields available to the query.
@@ -23,11 +23,9 @@ fab find [query] [-P <params>]... [--highlight] [-l] [-q <jmespath>] [--json]
 |-------------|-------------|
 | `type` | Entry type, such as `Report`, `Table`, `Workspace`, or `WorkspaceApp`. |
 | `parent_item_type` | Type of the parent item for entries that have one, such as tables in a lakehouse. For example, `type=Table,parent_item_type=Lakehouse` finds tables in lakehouses. Both `=` and `!=` return only entries that have a parent item. |
-| `workspace` | Containing workspace ID or full display name. The CLI treats GUIDs as IDs. Names are case-insensitive and can match multiple workspaces. |
+| `workspace` | Containing workspace ID (GUID). To find a workspace's ID, search with `-P type=Workspace -l` and check the full name (an exact phrase can also match a longer name). |
 | `endorsement` | `Promoted`, `Certified`, `MasterData`, or `None` for entries without an endorsement. |
 | `label` | Sensitivity label ID (GUID). |
-
-Workspace name filtering depends on the [Catalog Search API](https://learn.microsoft.com/en-us/rest/api/fabric/core/catalog/search) rollout. If your environment doesn't support it or the name isn't unique, use the workspace ID. To find the ID, search with `-P type=Workspace -l` and check the full name. An exact phrase can also match a longer name.
 
 The Catalog Search API matches `type` and `parent_item_type` values case-insensitively. For example, `-P type=table` and `-P type=Table` are equivalent. JMESPath comparisons with `-q` are case-sensitive, so use the type as it appears in the results.
 
@@ -52,19 +50,19 @@ fab find 'sales' -P workspace=7f2c8a91-3b4d-4e5f-a6b7-c8d9e0f1a2b3
 fab find '"Finance"' -P type=Workspace -l
 
 # search for multiple item types (bracket syntax)
-fab find 'dashboard' -P type=[Report,SemanticModel]
+fab find 'dashboard' -P 'type=[Report,SemanticModel]'
 
 # exclude a type
 fab find 'data' -P type!=Dashboard
 
 # find certified or promoted items
-fab find 'sales' -P endorsement=[Certified,Promoted]
+fab find 'sales' -P 'endorsement=[Certified,Promoted]'
 
 # find workspace apps with a specific sensitivity label
 fab find 'sales' -P type=WorkspaceApp,label=44444444-4444-4444-4444-444444444444 -l
 
-# require both filters, just like -P type=Table,workspace=Finance
-fab find sales -P workspace=Finance -P type=Table
+# require both filters, just like -P type=Table,workspace=7f2c8a91-3b4d-4e5f-a6b7-c8d9e0f1a2b3
+fab find sales -P workspace=7f2c8a91-3b4d-4e5f-a6b7-c8d9e0f1a2b3 -P type=Table
 
 # filter-only search without search text
 fab find -P type=Workspace

@@ -19,8 +19,7 @@ API_ENDPOINT_AZURE = validate_and_get_env_variable(
 )
 
 API_ENDPOINT_POWER_BI = (
-    validate_and_get_env_variable(
-        "FAB_API_ENDPOINT_POWER_BI", "api.powerbi.com")
+    validate_and_get_env_variable("FAB_API_ENDPOINT_POWER_BI", "api.powerbi.com")
     + "/v1.0/myorg"
 )
 
@@ -281,6 +280,7 @@ ERROR_UNEXPECTED_ERROR = "UnexpectedError"
 ERROR_ITEM_DISPLAY_NAME_ALREADY_IN_USE = "ItemDisplayNameAlreadyInUse"
 ERROR_MAX_RETRIES_EXCEEDED = "MaxRetriesExceeded"
 ERROR_NOT_FOUND = "NotFound"
+ERROR_TYPE_NOT_FOUND = "TypeNotFound"
 ERROR_NOT_RUNNABLE = "NotRunnable"
 ERROR_NOT_RUNNING = "NotRunning"
 ERROR_NOT_SUPPORTED = "NotSupported"

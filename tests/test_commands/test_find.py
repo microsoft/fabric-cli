@@ -73,15 +73,15 @@ def _assert_strings_in_mock_calls(
 # ---------------------------------------------------------------------------
 
 
+@pytest.fixture
+def stop_after_first_page(monkeypatch):
+    """Raise EOFError on input() to stop pagination after the first page."""
+    monkeypatch.setattr("builtins.input", lambda *args: (_ for _ in ()).throw(EOFError))
+
+
+@pytest.mark.usefixtures("stop_after_first_page")
 class TestFindE2E:
     """End-to-end tests for the find command with VCR cassettes."""
-
-    @pytest.fixture(autouse=True)
-    def _mock_input(self, monkeypatch):
-        """Raise EOFError on input() to stop pagination after the first page."""
-        monkeypatch.setattr(
-            "builtins.input", lambda *args: (_ for _ in ()).throw(EOFError)
-        )
 
     def test_find_with_type_filter_success(
         self,
@@ -232,52 +232,54 @@ class TestFindE2E:
     def test_find_empty_workspace_failure(
         self,
         cli_executor: CLIExecutor,
-        mock_fab_ui_print_error,
+        assert_fabric_cli_error,
     ) -> None:
         """An unset workspace must not turn a scoped search into a global one."""
         cli_executor.exec_command("find 'data' -P 'type=Table,workspace='")
 
-        error = mock_fab_ui_print_error.call_args.args[0]
-        assert ErrorMessages.Find.empty_filter_value("workspace") in str(error)
+        assert_fabric_cli_error(
+            fab_constant.ERROR_INVALID_INPUT,
+            ErrorMessages.Find.empty_filter_value("workspace").rstrip("."),
+        )
 
     def test_find_invalid_param_format_failure(
         self,
         cli_executor: CLIExecutor,
-        mock_questionary_print,
-        mock_fab_ui_print_error,
+        assert_fabric_cli_error,
     ):
         """Search with malformed -P value shows error."""
         cli_executor.exec_command("find 'data' -P notakeyvalue")
 
-        error_output = str(mock_fab_ui_print_error.call_args_list)
-        assert (
-            ErrorMessages.Common.invalid_parameter_format("notakeyvalue")
-            in error_output
+        assert_fabric_cli_error(
+            fab_constant.ERROR_INVALID_INPUT,
+            ErrorMessages.Common.invalid_parameter_format("notakeyvalue").rstrip("."),
         )
 
     def test_find_unsupported_param_failure(
         self,
         cli_executor: CLIExecutor,
-        mock_questionary_print,
-        mock_fab_ui_print_error,
+        assert_fabric_cli_error,
     ):
         """Search with unknown param key shows error."""
         cli_executor.exec_command("find 'data' -P foo=bar")
 
-        error_output = str(mock_fab_ui_print_error.call_args_list)
-        assert ErrorMessages.Common.unsupported_parameter("foo") in error_output
+        assert_fabric_cli_error(
+            fab_constant.ERROR_INVALID_INPUT,
+            ErrorMessages.Common.unsupported_parameter("foo"),
+        )
 
     def test_find_unsupported_param_ne_failure(
         self,
         cli_executor: CLIExecutor,
-        mock_questionary_print,
-        mock_fab_ui_print_error,
+        assert_fabric_cli_error,
     ):
         """Search with unknown param key using != shows error."""
         cli_executor.exec_command("find 'data' -P foo!=bar")
 
-        error_output = str(mock_fab_ui_print_error.call_args_list)
-        assert ErrorMessages.Common.unsupported_parameter("foo") in error_output
+        assert_fabric_cli_error(
+            fab_constant.ERROR_INVALID_INPUT,
+            ErrorMessages.Common.unsupported_parameter("foo"),
+        )
 
     def test_find_with_jmespath_query_success(
         self,
@@ -357,6 +359,7 @@ class TestFindE2E:
         assert "parent_item_id" not in row
 
 
+@pytest.mark.usefixtures("stop_after_first_page")
 class TestFindTruncation:
     """Tests for column truncation with long display names.
 
@@ -371,13 +374,6 @@ class TestFindTruncation:
     def _skip_on_record(self, vcr_mode):
         if vcr_mode == "all":
             pytest.skip("Synthetic cassettes — not recordable")
-
-    @pytest.fixture(autouse=True)
-    def _mock_input(self, monkeypatch):
-        """Raise EOFError on input() to stop pagination after the first page."""
-        monkeypatch.setattr(
-            "builtins.input", lambda *args: (_ for _ in ()).throw(EOFError)
-        )
 
     def test_find_long_name_truncated_success(
         self,
@@ -571,7 +567,7 @@ class TestFindFilters:
                 "find",
                 "sales",
                 "-P",
-                "workspace=Finance",
+                "workspace=11111111-1111-1111-1111-111111111111",
                 "--params",
                 "type=[Table,Report],endorsement!=None",
                 "-P",
@@ -579,7 +575,7 @@ class TestFindFilters:
             ]
         )
         assert _build_search_payload(args, False)["filter"] == (
-            "Hierarchy/Workspace/DisplayName eq 'Finance' and "
+            "Hierarchy/Workspace/Id eq '11111111-1111-1111-1111-111111111111' and "
             "(Type eq 'Table' or Type eq 'Report') and Endorsement ne 'None' "
             "and Type ne 'Notebook'"
         )
@@ -588,8 +584,15 @@ class TestFindFilters:
         "flags",
         [
             ["-P", "workspace=", "-P", "type=Table"],
-            ["-P", "workspace=Finance", "--params"],
-            ["--params", "workspace=Finance", "-P", "", "-P", "type=Report"],
+            ["-P", "workspace=11111111-1111-1111-1111-111111111111", "--params"],
+            [
+                "--params",
+                "workspace=11111111-1111-1111-1111-111111111111",
+                "-P",
+                "",
+                "-P",
+                "type=Report",
+            ],
         ],
     )
     def test_repeated_params_never_drop_empty_filters(self, flags: list[str]) -> None:
@@ -610,35 +613,20 @@ class TestFindFilters:
             ),
             ("type!=DASHBOARD", "Type ne 'DASHBOARD'"),
             (
-                "workspace=Sales, East [Dev], type=Report",
-                "Hierarchy/Workspace/DisplayName eq 'Sales, East [Dev]' and Type eq 'Report'",
-            ),
-            (
-                "workspace=[Finance, a=b],type=Report",
-                "(Hierarchy/Workspace/DisplayName eq 'Finance' or "
-                "Hierarchy/Workspace/DisplayName eq 'a=b') and Type eq 'Report'",
-            ),
-            (
-                "workspace=[Prod] Sales [EU]",
-                "Hierarchy/Workspace/DisplayName eq '[Prod] Sales [EU]'",
-            ),
-            (
-                "workspace=[Prod] Sales [EU], type=Report",
-                "Hierarchy/Workspace/DisplayName eq '[Prod] Sales [EU]' and Type eq 'Report'",
-            ),
-            (
-                "workspace=[Prod] Sales, type=Report",
-                "Hierarchy/Workspace/DisplayName eq '[Prod] Sales' and Type eq 'Report'",
-            ),
-            (
                 "type=table,parent_item_type!=[lakehouse,SemanticModel]",
                 "Type eq 'table' and (Hierarchy/Item/Type ne 'lakehouse' and "
                 "Hierarchy/Item/Type ne 'SemanticModel')",
             ),
             (
-                "workspace=[O'Brien,11111111-1111-1111-1111-111111111111],type=workspaceapp",
-                "(Hierarchy/Workspace/DisplayName eq 'O''Brien' or Hierarchy/Workspace/Id eq "
-                "'11111111-1111-1111-1111-111111111111') and Type eq 'workspaceapp'",
+                "workspace=[11111111-1111-1111-1111-111111111111,"
+                "22222222-2222-2222-2222-222222222222],type=workspaceapp",
+                "(Hierarchy/Workspace/Id eq '11111111-1111-1111-1111-111111111111' or "
+                "Hierarchy/Workspace/Id eq '22222222-2222-2222-2222-222222222222') and "
+                "Type eq 'workspaceapp'",
+            ),
+            (
+                "workspace!=11111111-1111-1111-1111-111111111111",
+                "Hierarchy/Workspace/Id ne '11111111-1111-1111-1111-111111111111'",
             ),
             (
                 "type=[dataagent,FutureType],endorsement!=[none,masterdata],"
@@ -678,14 +666,12 @@ class TestFindFilters:
             "bad,type=Table",
             "type=Table,broken",
             "",
-            ",workspace=Finance",
-            "workspace=Finance,",
-            "workspace=Finance, ,type=Report",
-            "workspace=Finance,,type=Report",
-            "workspace=[Finance,Sales",
-            "workspace=[Finance,Sales],extra",
-            "workspace=[Finance],extra",
-            "workspace=[Finance,Sales] extra",
+            ",workspace=11111111-1111-1111-1111-111111111111",
+            "workspace=11111111-1111-1111-1111-111111111111,",
+            "workspace=11111111-1111-1111-1111-111111111111, ,type=Report",
+            "workspace=11111111-1111-1111-1111-111111111111,,type=Report",
+            "workspace=[11111111-1111-1111-1111-111111111111,22222222-2222-2222-2222-222222222222",
+            "workspace=[11111111-1111-1111-1111-111111111111],extra",
             "type=[Report,Notebook",
             "type=[Report,Notebook],extra",
         ],
@@ -1635,6 +1621,7 @@ class TestFindFilters:
             "type=[Report,Notebook,]",
             "endorsement=Certifed",
             "label=not-a-guid",
+            "workspace=Finance",
             "endorsement=[Promoted,Certified,MasterData,None],endorsement!=[Promoted,Certified]",
         ],
     )
@@ -1645,7 +1632,48 @@ class TestFindFilters:
         with pytest.raises(FabricCLIError):
             _build_search_payload(args, False)
 
+    def test_workspace_filter_rejects_non_guid_and_over_limit(self) -> None:
+        with pytest.raises(FabricCLIError) as exc:
+            _build_search_payload(
+                Namespace(search_text="sales", params="workspace=Finance"), False
+            )
+        assert exc.value.status_code == fab_constant.ERROR_INVALID_INPUT
+        assert ErrorMessages.Find.invalid_workspace_guid("Finance").rstrip(".") in (
+            exc.value.message
+        )
 
+        thirteen_guids = ",".join(
+            f"{i:08x}-1111-1111-1111-111111111111" for i in range(13)
+        )
+        with pytest.raises(FabricCLIError) as exc_cap:
+            _build_search_payload(
+                Namespace(search_text="sales", params=f"workspace=[{thirteen_guids}]"),
+                False,
+            )
+        assert exc_cap.value.status_code == fab_constant.ERROR_INVALID_INPUT
+        assert ErrorMessages.Find.too_many_filter_values("workspace", 12).rstrip(
+            "."
+        ) in (exc_cap.value.message)
+
+    def test_find_help_renders_optional_query_synopsis_and_quoted_brackets(
+        self,
+    ) -> None:
+        parser, _ = create_parser_and_subparsers()
+        find_parser = next(
+            action.choices["find"]
+            for action in parser._subparsers._group_actions
+            if hasattr(action, "choices") and "find" in action.choices
+        )
+        rendered = find_parser.format_help()
+        assert "Usage: find [query] [-P <filters>]..." in rendered
+        assert "-P 'type=[Report,SemanticModel]'" in rendered
+        assert "-P 'endorsement=[Certified,Promoted]'" in rendered
+        assert "-P type=[" not in rendered
+        assert "-P type!=[" not in rendered
+        assert "-P endorsement=[" not in rendered
+
+
+@pytest.mark.usefixtures("stop_after_first_page")
 class TestFindCatalogEntries:
     """Tests for table and workspace entries and for type and workspace filters.
 
@@ -1657,13 +1685,6 @@ class TestFindCatalogEntries:
     def _skip_on_record(self, vcr_mode):
         if vcr_mode == "all":
             pytest.skip("Synthetic cassettes — not recordable")
-
-    @pytest.fixture(autouse=True)
-    def _mock_input(self, monkeypatch):
-        """Raise EOFError on input() to stop pagination after the first page."""
-        monkeypatch.setattr(
-            "builtins.input", lambda *args: (_ for _ in ()).throw(EOFError)
-        )
 
     def test_find_table_shows_parent_item_type_success(
         self,
@@ -1696,20 +1717,6 @@ class TestFindCatalogEntries:
                 "Parent Object Name: dbo",
                 "Parent Object ID: 22222222-2222-2222-2222-222222222222_c2NoZW1h",
             ],
-            should_exist=True,
-            mock_calls=mock_questionary_print.call_args_list,
-        )
-
-    def test_find_workspace_filter_by_name_success(
-        self,
-        cli_executor: CLIExecutor,
-        mock_questionary_print,
-    ):
-        """-P workspace=<name> filters by workspace display name."""
-        cli_executor.exec_command("find 'sales' -P workspace=Finance")
-
-        _assert_strings_in_mock_calls(
-            ["SalesReport", "Finance"],
             should_exist=True,
             mock_calls=mock_questionary_print.call_args_list,
         )
@@ -1769,12 +1776,16 @@ class TestFindCatalogEntries:
     def test_find_unknown_type_passed_to_api_failure(
         self,
         cli_executor: CLIExecutor,
-        mock_fab_ui_print_error,
+        assert_fabric_cli_error,
     ) -> None:
         """Send the typo unchanged and suggest a correction after the API rejects it."""
         cli_executor.exec_command("find 'data' -P type=Lakehoues")
 
-        error = mock_fab_ui_print_error.call_args.args[0]
-        assert error.status_code == "TypeNotFound"
-        assert "The specified type 'Lakehoues' was not found." in error.message
-        assert "Did you mean 'Lakehouse'?" in error.message
+        assert_fabric_cli_error(
+            fab_constant.ERROR_TYPE_NOT_FOUND,
+            "The specified type 'Lakehoues' was not found.",
+        )
+        assert_fabric_cli_error(
+            fab_constant.ERROR_TYPE_NOT_FOUND,
+            "Did you mean 'Lakehouse'?",
+        )
