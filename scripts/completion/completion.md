@@ -15,6 +15,7 @@ The tab completion feature currently supports the following functionality:
 - **Command Completion** - Auto-complete main commands (e.g., `fab <Tab>`)
 - **Subcommand Completion** - Auto-complete subcommands for each command (e.g., `fab acl <Tab>`)
 - **Flag Completion** - Auto-complete available flags and options (e.g., `fab acl --<Tab>`)
+- **Find filters** - Complete `-P` keys and type names (e.g., `fab find sales -P type=Lake<Tab>`). In the interactive `fab` shell, use `find` without the `fab` prefix or a shell script.
 
 **Note**: Fabric-specific path argument completion (for workspaces, items, etc.) is in our backlog.
 
@@ -34,30 +35,7 @@ Tab completion is supported across the following shell environments:
 To enable fab tab completion, follow these steps:
 ### PowerShell
 
-1. Create or edit the profile stored in the variable `$PROFILE`. The simplest way is to run `notepad $PROFILE` in PowerShell. For more information, see [How to create your profile](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_profiles#how-to-create-a-profile) and [Profiles and execution policy](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_profiles#profiles-and-execution-policy). Add the following script to your profile:</search>
-</search_and_replace>
-
-```powershell
-Register-ArgumentCompleter -Native -CommandName fab -ScriptBlock {
-    param($commandName, $fullCommandLine, $cursorPosition)
-    $completion_file = New-TemporaryFile
-    $env:ARGCOMPLETE_USE_TEMPFILES = 1
-    $env:_ARGCOMPLETE_STDOUT_FILENAME = $completion_file.FullName
-
-    $env:COMP_LINE = $fullCommandLine
-    $env:COMP_POINT = $cursorPosition
-    $env:_ARGCOMPLETE = 1
-    $env:_ARGCOMPLETE_SUPPRESS_SPACE = 0
-    $env:_ARGCOMPLETE_IFS = "`n"
-    $env:_ARGCOMPLETE_SHELL = "powershell"
-    fab 2>&1 | Out-Null
-
-    Get-Content $completion_file | ForEach-Object {
-        [System.Management.Automation.CompletionResult]::new($_, $_, "ParameterValue", $_)
-    }
-    Remove-Item $completion_file, Env:_ARGCOMPLETE_STDOUT_FILENAME, Env:ARGCOMPLETE_USE_TEMPFILES, Env:COMP_LINE, Env:COMP_POINT, Env:_ARGCOMPLETE, Env:_ARGCOMPLETE_SUPPRESS_SPACE, Env:_ARGCOMPLETE_IFS, Env:_ARGCOMPLETE_SHELL
-}
-```
+1. Open your PowerShell profile with `notepad $PROFILE` and add the contents of [fab_completion.ps1](fab_completion.ps1). See [How to create your profile](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_profiles#how-to-create-a-profile) and [Profiles and execution policy](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_profiles#profiles-and-execution-policy).
 
 2. Restart your terminal or run `. $PROFILE` to apply changes.
 

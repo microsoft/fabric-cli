@@ -1,7 +1,7 @@
 # Copyright (c) Microsoft Corporation.
 # Licensed under the MIT License.
 
-"""Catalog API client for searching Fabric items across workspaces.
+"""Catalog API client for searching OneLake catalog entries across workspaces.
 
 API Reference: POST https://api.fabric.microsoft.com/v1/catalog/search
 Required Scope: Catalog.Read.All
@@ -14,34 +14,27 @@ from fabric_cli.client.fab_api_types import ApiResponse
 
 
 def search(args: Namespace, payload: dict) -> ApiResponse:
-    """Search the OneLake catalog for items.
+    """Search the OneLake catalog for entries, including objects inside items.
 
     https://learn.microsoft.com/en-us/rest/api/fabric/core/catalog/search
 
     Args:
         args: Namespace with request configuration
         payload: Dict with search request body:
-            - search (required): Text to search across displayName, description, workspaceName
+            - search: Optional text to match against catalog metadata (omitted for filter-only queries)
             - pageSize: Number of results per page
-            - continuationToken: Token for pagination
+            - continuationToken: Token for pagination, without search, filter, or highlight
             - filter: OData filter string, e.g., "Type eq 'Report' or Type eq 'Lakehouse'"
+            - highlight: Optional boolean requesting @search.highlights snippets (initial request only)
 
     Returns:
         ApiResponse with search results containing:
-            - value: List of ItemCatalogEntry objects
+            - value: List of catalog entries (including optional @search.score and @search.highlights)
+            - @search.approxCount: Approximate total match count (before extra permission checks)
             - continuationToken: Token for next page (if more results exist)
-
-    Note:
-        The following item types are NOT searchable via this API:
-        Dashboard
-
-        Note: Dataflow Gen1 and Gen2 are currently not searchable; only Dataflow Gen2
-        CI/CD items are returned (as type 'Dataflow').
-        Scorecards are returned as type 'Report'.
     """
     args.uri = "catalog/search"
     args.method = "post"
     # raw_response=True so we handle pagination ourselves in fab_find
     args.raw_response = True
     return fabric_api.do_request(args, json=payload)
-

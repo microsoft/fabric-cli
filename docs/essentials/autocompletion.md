@@ -10,6 +10,9 @@ The tab completion feature currently supports the following functionality:
 -   **Subcommand Completion** - Auto-complete subcommands for each command (e.g., `fab acl <Tab>`)
 -   **Flag Completion** - Auto-complete available flags and options (e.g., `fab acl --<Tab>`)
 -   **Config Key Completion** - Auto-complete keys for `config get` and `config set` commands (e.g., `fab config get <Tab>`)
+-   **Find filters** - Complete `-P` keys and values for `type` and `parent_item_type` (e.g., `fab find sales -P type=Lake<Tab>`).
+
+In the interactive `fab` shell, type `find sales -P type=Lake` and press Tab. Completion for `find` filters works without a shell completion script.
 
 ## Shell Support
 

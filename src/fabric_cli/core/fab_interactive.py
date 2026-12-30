@@ -3,18 +3,46 @@
 
 import html
 import shlex
+from collections.abc import Iterator
 
+import argcomplete
 from prompt_toolkit import HTML, PromptSession
+from prompt_toolkit.completion import CompleteEvent, Completer, Completion
 from prompt_toolkit.cursor_shapes import CursorShape
+from prompt_toolkit.document import Document
 from prompt_toolkit.history import InMemoryHistory
 from prompt_toolkit.styles import Style
 
 from fabric_cli.core import fab_constant, fab_logger
+from fabric_cli.core.completers.fab_find_completers import complete_find_params
 from fabric_cli.core.fab_commands import Command
 from fabric_cli.core.fab_context import Context
 from fabric_cli.core.fab_decorators import singleton
-from fabric_cli.utils import fab_ui as utils_ui
 from fabric_cli.core.fab_parser_setup import get_global_parser_and_subparsers
+from fabric_cli.utils import fab_ui as utils_ui
+
+
+class FindCompleter(Completer):
+    """Offer filter suggestions only for find in the interactive shell."""
+
+    def get_completions(
+        self, document: Document, complete_event: CompleteEvent
+    ) -> Iterator[Completion]:
+        """Complete the filter at the cursor without modifying the search text."""
+        prequote, prefix, _, words, _ = argcomplete.split_line(
+            document.text_before_cursor
+        )
+        if not prequote and document.text_before_cursor.endswith(("'", '"')):
+            return
+        if not words or words[0] != "find":
+            return
+        if prefix.startswith(("--params=", "-P=")):
+            prefix = prefix.split("=", 1)[1]
+        elif words[-1] not in ("-P", "--params"):
+            return
+        for candidate in complete_find_params(prefix):
+            yield Completion(candidate[len(prefix) :], display=candidate)
+
 
 @singleton
 class InteractiveCLI:
@@ -40,7 +68,11 @@ class InteractiveCLI:
         self._is_running = False
 
     def init_session(self, session_history: InMemoryHistory) -> PromptSession:
-        return PromptSession(history=session_history)
+        return PromptSession(
+            history=session_history,
+            completer=FindCompleter(),
+            complete_while_typing=False,
+        )
 
     def handle_command(self, command):
         """Process the user command."""
