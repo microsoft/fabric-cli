@@ -110,11 +110,11 @@ def _print_search_summary(
     label = "result" if count == 1 else "results"
     if has_more_pages:
         if approx_count is not None and approx_count > count:
-            count_msg = f"Showing {count} out of ~{approx_count} results"
+            count_msg = f"Showing {count:,} out of ~{approx_count:,} results"
         else:
-            count_msg = f"Showing {count} {label} (more available)"
+            count_msg = f"Showing {count:,} {label} (more available)"
     else:
-        count_msg = f"{count} {label} found"
+        count_msg = f"{count:,} {label} found"
     utils_ui.print_grey("")
     utils_ui.print_grey(count_msg)
     utils_ui.print_grey("")

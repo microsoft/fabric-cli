@@ -1139,23 +1139,29 @@ class TestFindFilters:
             assert mixed_rows[1] == "summary"
 
     @pytest.mark.parametrize(
-        ("count", "approx_count", "expected"),
+        ("count", "has_more_pages", "approx_count", "expected"),
         [
-            (3, 420, "Showing 3 out of ~420 results"),
-            (3, 3, "Showing 3 results (more available)"),
-            (5, 3, "Showing 5 results (more available)"),
-            (1, 1, "Showing 1 result (more available)"),
-            (3, None, "Showing 3 results (more available)"),
+            (3, True, 420, "Showing 3 out of ~420 results"),
+            (1250, True, 142500, "Showing 1,250 out of ~142,500 results"),
+            (1000, True, None, "Showing 1,000 results (more available)"),
+            (1250, False, None, "1,250 results found"),
+            (3, True, 3, "Showing 3 results (more available)"),
+            (5, True, 3, "Showing 5 results (more available)"),
+            (1, True, 1, "Showing 1 result (more available)"),
+            (3, True, None, "Showing 3 results (more available)"),
         ],
     )
     def test_print_search_summary_requires_approx_greater_than_count(
         self,
         count: int,
+        has_more_pages: bool,
         approx_count: int | None,
         expected: str,
         mock_print_grey,
     ) -> None:
-        _print_search_summary(count, has_more_pages=True, approx_count=approx_count)
+        _print_search_summary(
+            count, has_more_pages=has_more_pages, approx_count=approx_count
+        )
         grey_lines = [call.args[0] for call in mock_print_grey.call_args_list]
         assert expected in grey_lines
 
