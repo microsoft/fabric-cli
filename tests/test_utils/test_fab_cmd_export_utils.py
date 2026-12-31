@@ -98,14 +98,38 @@ def test_export_json_parts_rejects_symlink_outside_output(tmp_path: Path) -> Non
     assert not (outside / "config").exists()
 
 
+def test_export_json_parts_rejects_parent_segments_after_symlink(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "out"
+    (root / "deep" / "nested").mkdir(parents=True)
+    try:
+        (root / "link").symlink_to(root / "deep" / "nested", target_is_directory=True)
+    except OSError as exc:
+        pytest.skip(f"Cannot create symlinks: {exc}")
+
+    # Resolving the symlink first stays inside out/, but the writer collapses
+    # `..` lexically and would target tmp_path/other.txt.
+    with pytest.raises(FabricCLIError):
+        fab_cmd_export_utils.export_json_parts(
+            Namespace(),
+            {"parts": [{"path": "link/../../other.txt", "payload": "bad"}]},
+            {"type": "local", "path": str(root)},
+        )
+
+    assert not (tmp_path / "other.txt").exists()
+
+
 def test_export_single_item_keeps_existing_names_and_nested_paths(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     output = tmp_path / "out"
     output.mkdir()
+    # Windows does not allow ':' in folder names.
+    item_name = "Q1 Sales." if os.name == "nt" else "Q1: Sales."
 
     _export_item(
-        "Q1: Sales.",
+        item_name,
         output,
         [
             {"path": "/nested/file.txt", "payload": "text"},
@@ -114,7 +138,7 @@ def test_export_single_item_keeps_existing_names_and_nested_paths(
         monkeypatch,
     )
 
-    item_dir = output / "Q1: Sales..Environment"
+    item_dir = output / f"{item_name}.Environment"
     assert (item_dir / "nested/file.txt").read_text(encoding="utf-8") == "text"
     assert (item_dir / "other.txt").read_text(encoding="utf-8") == "inside"
 

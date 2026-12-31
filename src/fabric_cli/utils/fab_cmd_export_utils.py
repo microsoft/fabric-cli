@@ -58,7 +58,11 @@ def decode_payload(item_def: dict) -> dict:
 
 
 def ensure_local_path_within(root: str, path: str) -> None:
-    """Raise if a local path, after resolving symlinks, is not strictly inside root."""
+    """Raise if a local path is not strictly inside root.
+
+    Checks the path both with symlinks resolved and after lexical normalization,
+    because the local writer normalizes `..` before opening the file.
+    """
     try:
         real_root = os.path.realpath(root)
         # A bare share root (\\server\share) has no root separator and would not
@@ -66,11 +70,13 @@ def ensure_local_path_within(root: str, path: str) -> None:
         if not os.path.splitdrive(real_root)[1]:
             real_root += os.path.sep
         real_root = os.path.commonpath([real_root])
-        real_path = os.path.commonpath([os.path.realpath(path)])
-        is_inside = (
-            real_path != real_root
-            and os.path.commonpath([real_root, real_path]) == real_root
-        )
+        is_inside = True
+        for candidate in (path, os.path.normpath(path)):
+            real_path = os.path.commonpath([os.path.realpath(candidate)])
+            is_inside = is_inside and (
+                real_path != real_root
+                and os.path.commonpath([real_root, real_path]) == real_root
+            )
     except (OSError, ValueError) as exc:
         raise FabricCLIError(
             BulkExportErrors.path_mismatch_full_export_path(),
