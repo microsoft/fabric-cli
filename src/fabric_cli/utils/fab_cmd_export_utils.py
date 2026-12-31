@@ -6,7 +6,6 @@ import json
 import os
 
 from fabric_cli.core import fab_constant
-from fabric_cli.core.fab_exceptions import FabricCLIError
 from fabric_cli.errors.bulk_export import BulkExportErrors
 from fabric_cli.utils import fab_storage as utils_storage
 
@@ -57,36 +56,13 @@ def decode_payload(item_def: dict) -> dict:
     return item_def
 
 
-def ensure_local_path_within(root: str, path: str) -> None:
-    """Raise if a local path is not strictly inside root.
-
-    Checks the path both with symlinks resolved and after lexical normalization,
-    because the local writer normalizes `..` before opening the file.
-    """
-    try:
-        real_root = os.path.realpath(root)
-        # A bare share root (\\server\share) has no root separator and would not
-        # compare with paths beneath it.
-        if not os.path.splitdrive(real_root)[1]:
-            real_root += os.path.sep
-        real_root = os.path.commonpath([real_root])
-        is_inside = True
-        for candidate in (path, os.path.normpath(path)):
-            real_path = os.path.commonpath([os.path.realpath(candidate)])
-            is_inside = is_inside and (
-                real_path != real_root
-                and os.path.commonpath([real_root, real_path]) == real_root
-            )
-    except (OSError, ValueError) as exc:
-        raise FabricCLIError(
-            BulkExportErrors.path_mismatch_full_export_path(),
-            fab_constant.ERROR_INVALID_DEFINITION_PAYLOAD,
-        ) from exc
-    if not is_inside:
-        raise FabricCLIError(
-            BulkExportErrors.path_mismatch_full_export_path(),
-            fab_constant.ERROR_INVALID_DEFINITION_PAYLOAD,
-        )
+def _contained_part_path(export_path: dict, relative_path: str) -> str:
+    return utils_storage.resolve_contained_path(
+        export_path,
+        relative_path,
+        BulkExportErrors.path_mismatch_full_export_path(),
+        fab_constant.ERROR_INVALID_DEFINITION_PAYLOAD,
+    )
 
 
 def export_json_parts(
@@ -99,21 +75,20 @@ def export_json_parts(
     original_path = export_path["path"]
     parts = definition.get(definition_parts, [])
 
+    # Resolve and validate every destination before creating directories or writing files.
+    targets = [
+        _contained_part_path(export_path, part.get("path", "")) for part in parts
+    ]
+
     if export_path["type"] == "local":
-        # Validate every destination before creating directories or writing files.
-        for part in parts:
-            path = part.get("path", "").lstrip("/")
-            ensure_local_path_within(original_path, os.path.join(original_path, path))
         if not os.path.exists(original_path):
             os.makedirs(original_path)
 
-    for part in parts:
-        path = part.get("path", "").lstrip(
-            "/"
-        )  # Strip leading slashes to make a valid file name
+    for part, target in zip(parts, targets):
         payload = part.get("payload", {})
-        export_path["path"] = os.path.join(original_path, path)
-        utils_storage.write_to_storage(args, export_path, payload, export=True)
+        utils_storage.write_to_storage(
+            args, {**export_path, "path": target}, payload, export=True
+        )
 
 
 def clean_notebook_cells(ntbk_json: dict, tags_to_clean: list) -> dict:

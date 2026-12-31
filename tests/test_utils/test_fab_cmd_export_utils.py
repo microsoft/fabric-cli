@@ -226,3 +226,70 @@ def test_export_json_parts_keeps_windows_nested_paths(tmp_path: Path) -> None:
     )
 
     assert (root / "nested" / "file.txt").read_text(encoding="utf-8") == "text"
+
+
+LAKEHOUSE_EXPORT = {"type": "lakehouse", "path": "ws.Workspace/lh.Lakehouse/Files/out"}
+
+
+def test_export_json_parts_lakehouse_rejects_paths_outside_root(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    write = Mock()
+    monkeypatch.setattr(fab_storage, "write_to_storage", write)
+
+    with pytest.raises(FabricCLIError) as error:
+        fab_cmd_export_utils.export_json_parts(
+            Namespace(),
+            {
+                "parts": [
+                    {"path": "valid.json", "payload": "ok"},
+                    {"path": "../../../Other.Lakehouse/Files/x", "payload": "bad"},
+                ]
+            },
+            dict(LAKEHOUSE_EXPORT),
+        )
+
+    assert error.value.status_code == fab_constant.ERROR_INVALID_DEFINITION_PAYLOAD
+    write.assert_not_called()
+
+
+def test_export_json_parts_lakehouse_writes_nested_paths(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    write = Mock()
+    monkeypatch.setattr(fab_storage, "write_to_storage", write)
+
+    fab_cmd_export_utils.export_json_parts(
+        Namespace(),
+        {"parts": [{"path": "/nested/a.json", "payload": "ok"}]},
+        dict(LAKEHOUSE_EXPORT),
+    )
+
+    assert write.call_args.args[1] == {
+        "type": "lakehouse",
+        "path": "ws.Workspace/lh.Lakehouse/Files/out/nested/a.json",
+    }
+
+
+def test_export_single_item_lakehouse_rejects_item_name_outside_root(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    workspace = Workspace("workspace", "ws-id", Tenant("tenant", "id"), "Workspace")
+    item = Item("../../../Other", "item-id", workspace, "Environment")
+    monkeypatch.setattr(
+        fab_fs_export_item.item_api,
+        "get_item_withdefinition",
+        Mock(return_value={"definition": {"parts": []}}),
+    )
+    monkeypatch.setattr(
+        fab_storage, "get_export_path", Mock(return_value=dict(LAKEHOUSE_EXPORT))
+    )
+    export_parts = Mock()
+    monkeypatch.setattr(fab_cmd_export_utils, "export_json_parts", export_parts)
+
+    with pytest.raises(FabricCLIError):
+        fab_fs_export_item.export_single_item(
+            item, Namespace(output="lh", force=True), decode=False
+        )
+
+    export_parts.assert_not_called()

@@ -1,7 +1,6 @@
 # Copyright (c) Microsoft Corporation.
 # Licensed under the MIT License.
 
-import os
 import json
 from typing import TypedDict
 from argparse import Namespace
@@ -150,7 +149,9 @@ def _validate_definition_parts_paths_are_under_export_path(
 ) -> None:
     """Validate that all definition part paths concatenated with the export path are under the export path to prevent path traversal issues."""
     for part in item_def.get("definitionParts", []):
-        part_path = part.get("path", "").lstrip("/")
-        utils_export.ensure_local_path_within(
-            export_path, os.path.join(export_path, part_path)
+        fab_storage.resolve_contained_path(
+            {"type": "local", "path": export_path},
+            part.get("path", ""),
+            BulkExportErrors.path_mismatch_full_export_path(),
+            fab_constant.ERROR_INVALID_DEFINITION_PAYLOAD,
         )
