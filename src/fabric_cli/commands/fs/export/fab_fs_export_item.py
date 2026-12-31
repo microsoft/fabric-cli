@@ -13,6 +13,7 @@ from fabric_cli.core.fab_exceptions import FabricCLIError
 from fabric_cli.core.fab_types import ItemType
 from fabric_cli.core.hiearchy.fab_folder import Folder
 from fabric_cli.core.hiearchy.fab_hiearchy import Item, Workspace
+from fabric_cli.errors.bulk_export import BulkExportErrors
 from fabric_cli.utils import fab_cmd_export_utils as utils_export
 from fabric_cli.utils import fab_item_util, fab_mem_store, fab_storage, fab_ui
 
@@ -116,9 +117,13 @@ def export_single_item(
         if do_export:
             export_path = fab_storage.get_export_path(args.output)
 
-            original_path = export_path["path"]
-            export_path["path"] = f"{original_path}/{item.name}"
-            _to_path = export_path["path"]
+            _to_path = fab_storage.resolve_contained_path(
+                export_path,
+                item.name,
+                BulkExportErrors.path_mismatch_full_export_path(),
+                fab_constant.ERROR_INVALID_DEFINITION_PAYLOAD,
+            )
+            export_path["path"] = _to_path
 
             if export_path["type"] == "local":
                 os.makedirs(_to_path, exist_ok=True)

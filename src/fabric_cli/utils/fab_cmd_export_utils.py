@@ -5,6 +5,8 @@ import base64
 import json
 import os
 
+from fabric_cli.core import fab_constant
+from fabric_cli.errors.bulk_export import BulkExportErrors
 from fabric_cli.utils import fab_storage as utils_storage
 
 
@@ -54,6 +56,15 @@ def decode_payload(item_def: dict) -> dict:
     return item_def
 
 
+def _contained_part_path(export_path: dict, relative_path: str) -> str:
+    return utils_storage.resolve_contained_path(
+        export_path,
+        relative_path,
+        BulkExportErrors.path_mismatch_full_export_path(),
+        fab_constant.ERROR_INVALID_DEFINITION_PAYLOAD,
+    )
+
+
 def export_json_parts(
     args, definition: dict, export_path: dict, definition_parts="parts"
 ) -> None:
@@ -62,19 +73,22 @@ def export_json_parts(
     The 'payload' content will be saved as the file's content.
     """
     original_path = export_path["path"]
+    parts = definition.get(definition_parts, [])
+
+    # Resolve and validate every destination before creating directories or writing files.
+    targets = [
+        _contained_part_path(export_path, part.get("path", "")) for part in parts
+    ]
 
     if export_path["type"] == "local":
         if not os.path.exists(original_path):
             os.makedirs(original_path)
 
-    parts = definition.get(definition_parts, [])
-    for part in parts:
-        path = part.get("path", "").lstrip(
-            "/"
-        )  # Strip leading slashes to make a valid file name
+    for part, target in zip(parts, targets):
         payload = part.get("payload", {})
-        export_path["path"] = os.path.join(original_path, path)
-        utils_storage.write_to_storage(args, export_path, payload, export=True)
+        utils_storage.write_to_storage(
+            args, {**export_path, "path": target}, payload, export=True
+        )
 
 
 def clean_notebook_cells(ntbk_json: dict, tags_to_clean: list) -> dict:

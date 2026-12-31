@@ -1,7 +1,6 @@
 # Copyright (c) Microsoft Corporation.
 # Licensed under the MIT License.
 
-import os
 from argparse import Namespace
 
 from fabric_cli.core import fab_constant
@@ -9,6 +8,7 @@ from fabric_cli.core.fab_exceptions import FabricCLIError
 from fabric_cli.core.fab_types import OneLakeItemType
 from fabric_cli.core.hiearchy.fab_hiearchy import LocalPath, OneLakeItem
 from fabric_cli.utils import fab_cmd_cp_utils as cp_utils
+from fabric_cli.utils import fab_storage
 from fabric_cli.utils import fab_ui as utils_ui
 from fabric_cli.utils import fab_util as utils
 from fabric_cli.utils import fab_item_util as item_utils
@@ -95,7 +95,9 @@ def copy_onelake_2_local(
             # If the destination is a folder, update the context to a new file inside the folder with the same name as the source
             if to_context.is_directory():
                 to_context = LocalPath(
-                    path=os.path.join(to_context.path, from_context.name),
+                    path=fab_storage.resolve_contained_path(
+                        {"type": "local", "path": to_context.path}, from_context.name
+                    ),
                 )
 
             args.from_path = from_context.path_id

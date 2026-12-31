@@ -3,6 +3,7 @@
 
 import json
 import os
+import posixpath
 from argparse import Namespace
 from datetime import datetime
 from typing import Any, Optional
@@ -124,6 +125,61 @@ def _write_to_sjd(
 
 
 # Utils
+def _is_local_path_within(root: str, path: str) -> bool:
+    # The local writer collapses `..` before opening the file, so check the path both
+    # with symlinks resolved and after lexical normalization.
+    real_root = os.path.realpath(root)
+    # A bare share root (\\server\share) has no root separator and would not
+    # compare with paths beneath it.
+    if not os.path.splitdrive(real_root)[1]:
+        real_root += os.path.sep
+    real_root = os.path.commonpath([real_root])
+    for candidate in (path, os.path.normpath(path)):
+        real_path = os.path.commonpath([os.path.realpath(candidate)])
+        if (
+            real_path == real_root
+            or os.path.commonpath([real_root, real_path]) != real_root
+        ):
+            return False
+    return True
+
+
+def _is_remote_path_within(root: str, path: str) -> bool:
+    # OneLake URLs use "/" separators and HTTP clients collapse `..` segments.
+    return path != root and posixpath.commonpath([root, path]) == root
+
+
+def resolve_contained_path(
+    export_path: dict,
+    relative_path: str,
+    error_message: Optional[str] = None,
+    error_code: str = fab_constant.ERROR_INVALID_PATH,
+) -> str:
+    """Join a service-provided relative path onto an export root and return the
+    path to write to, raising if it resolves outside that root."""
+    root = export_path["path"]
+    relative_path = relative_path.lstrip("/")
+    try:
+        if export_path["type"] == "local":
+            target = os.path.normpath(os.path.join(root, relative_path))
+            is_inside = _is_local_path_within(root, os.path.join(root, relative_path))
+        else:
+            root = posixpath.normpath(root)
+            target = posixpath.normpath(posixpath.join(root, relative_path))
+            is_inside = _is_remote_path_within(root, target)
+    except (OSError, ValueError) as exc:
+        raise FabricCLIError(
+            error_message or ErrorMessages.Common.invalid_path(relative_path),
+            error_code,
+        ) from exc
+    if not is_inside:
+        raise FabricCLIError(
+            error_message or ErrorMessages.Common.invalid_path(relative_path),
+            error_code,
+        )
+    return target
+
+
 def _validate_json(data: Any) -> tuple:
     try:
         if isinstance(data, str):
@@ -150,7 +206,8 @@ def get_export_path(output_path: str) -> dict:
                 return {"type": "local", "path": expanded_path}
             else:
                 raise FabricCLIError(
-                    ErrorMessages.Common.no_such_file_or_directory(), fab_constant.ERROR_INVALID_PATH
+                    ErrorMessages.Common.no_such_file_or_directory(),
+                    fab_constant.ERROR_INVALID_PATH,
                 )
 
     # Validate Fabric path if exists
@@ -191,7 +248,8 @@ def get_import_path(input_path: str) -> dict:
             return {"type": "local", "path": expanded_path}
         else:
             raise FabricCLIError(
-                ErrorMessages.Common.no_such_file_or_directory(), fab_constant.ERROR_INVALID_PATH
+                ErrorMessages.Common.no_such_file_or_directory(),
+                fab_constant.ERROR_INVALID_PATH,
             )
 
     # Validate Fabric path if exists
@@ -223,11 +281,13 @@ def get_import_path(input_path: str) -> dict:
 def do_output(data: Any, file_name: str, args: Namespace) -> None:
     export_path = get_export_path(args.output)
 
-    export_path["path"] = _create_get_export_file_name(
-        f"{export_path['path']}/{file_name}"
-    )
+    # Validate the final file, including the ".json" suffix the writers add.
+    relative_file = _create_get_export_file_name(file_name)
+    resolve_contained_path(export_path, relative_file + ".json")
+    target = resolve_contained_path(export_path, relative_file)
+    export_path["path"] = target
 
-    file_path = export_path["path"]
+    file_path = target
     _, is_json = _validate_json(data)
     if is_json:
         file_path = file_path + ".json"
@@ -239,4 +299,4 @@ def do_output(data: Any, file_name: str, args: Namespace) -> None:
 def _create_get_export_file_name(path: str) -> str:
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     file_name = f"get_{timestamp}"
-    return os.path.join(path, file_name)
+    return posixpath.join(path, file_name)
