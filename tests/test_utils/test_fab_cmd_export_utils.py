@@ -53,6 +53,23 @@ def test_export_single_item_rejects_item_name_outside_output(
     assert not (tmp_path / "outside").exists()
 
 
+def test_export_single_item_creates_no_folders_outside_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    output = tmp_path / "out"
+    output.mkdir()
+
+    _export_item(
+        "../outside/../out/item",
+        output,
+        [{"path": "a.yml", "payload": "test"}],
+        monkeypatch,
+    )
+
+    assert (output / "item.Environment" / "a.yml").is_file()
+    assert not (tmp_path / "outside").exists()
+
+
 @pytest.mark.parametrize("parts_key", ["parts", "definitionParts"])
 @pytest.mark.parametrize("outside_path", ["../../other.txt", "/../other.txt"])
 def test_export_json_parts_rejects_outside_paths_before_writing(
