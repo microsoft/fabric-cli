@@ -207,6 +207,42 @@ def test_do_output_writes_under_named_folder(tmp_path, mock_fab_set_state_config
     assert len(list((output / "ws.Workspace").glob("get_*.json"))) == 1
 
 
+@pytest.mark.skipif(not hasattr(os, "symlink"), reason="symlinks unavailable")
+def test_do_output_rejects_symlinked_output_file(tmp_path):
+    output = tmp_path / "out"
+    (output / "ws.Workspace").mkdir(parents=True)
+    outside = tmp_path / "outside.json"
+    fixed = "get_20260101_000000"
+    os.symlink(outside, output / "ws.Workspace" / f"{fixed}.json")
+    args = argparse.Namespace(output=str(output), command="get")
+
+    with patch(
+        "fabric_cli.utils.fab_storage.get_export_path",
+        return_value={"type": "local", "path": str(output)},
+    ), patch(
+        "fabric_cli.utils.fab_storage._create_get_export_file_name",
+        side_effect=lambda path: f"{path}/{fixed}",
+    ):
+        with pytest.raises(FabricCLIError):
+            do_output({"a": 1}, "ws.Workspace", args)
+
+    assert not outside.exists()
+
+
+def test_do_output_lakehouse_path_uses_forward_slashes():
+    args = argparse.Namespace(output="/ws.Workspace/lh.Lakehouse/Files/out")
+
+    with patch(
+        "fabric_cli.utils.fab_storage.get_export_path",
+        return_value={"type": "lakehouse", "path": "ws.Workspace/lh.Lakehouse/Files"},
+    ), patch("fabric_cli.utils.fab_storage.write_to_storage") as write:
+        do_output({"a": 1}, "item", args)
+
+    path = write.call_args.args[1]["path"]
+    assert path.startswith("ws.Workspace/lh.Lakehouse/Files/item/get_")
+    assert "\\" not in path
+
+
 def test_copy_onelake_2_local_rejects_file_name_outside_destination(tmp_path):
     destination = tmp_path / "out"
     destination.mkdir()

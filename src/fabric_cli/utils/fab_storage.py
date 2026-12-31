@@ -281,11 +281,13 @@ def get_import_path(input_path: str) -> dict:
 def do_output(data: Any, file_name: str, args: Namespace) -> None:
     export_path = get_export_path(args.output)
 
-    export_path["path"] = _create_get_export_file_name(
-        resolve_contained_path(export_path, file_name)
-    )
+    # Validate the final file, including the ".json" suffix the writers add.
+    relative_file = _create_get_export_file_name(file_name)
+    resolve_contained_path(export_path, relative_file + ".json")
+    target = resolve_contained_path(export_path, relative_file)
+    export_path["path"] = target
 
-    file_path = export_path["path"]
+    file_path = target
     _, is_json = _validate_json(data)
     if is_json:
         file_path = file_path + ".json"
@@ -297,4 +299,4 @@ def do_output(data: Any, file_name: str, args: Namespace) -> None:
 def _create_get_export_file_name(path: str) -> str:
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     file_name = f"get_{timestamp}"
-    return os.path.join(path, file_name)
+    return posixpath.join(path, file_name)
