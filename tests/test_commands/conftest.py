@@ -41,7 +41,11 @@ from tests.test_commands.processors import (
     process_response,
     update_generated_name_with_special_character,
 )
-from tests.test_commands.utils import cli_path_join, set_vcr_mode_env
+from tests.test_commands.utils import (
+    cli_path_join,
+    normalize_fabric_operation_uri,
+    set_vcr_mode_env,
+)
 
 ALL_ITEM_TYPES = [
     ItemType.DATA_PIPELINE,
@@ -78,6 +82,9 @@ ALL_ITEM_TYPES = [
     ItemType.ORG_APP,
     # ItemType.PLAN,
     ItemType.DATA_BUILD_TOOL_JOB,
+    ItemType.DEPLOYMENT_PLAN,
+    ItemType.DATA_AGENT,
+    ItemType.OPERATIONS_AGENT,
 ]
 
 item_type_paramerter = pytest.mark.parametrize("item_type", ALL_ITEM_TYPES)
@@ -85,6 +92,7 @@ item_type_paramerter = pytest.mark.parametrize("item_type", ALL_ITEM_TYPES)
 basic_item_parametrize = pytest.mark.parametrize(
     "item_type",
     [
+        ItemType.DEPLOYMENT_PLAN,
         ItemType.DATA_PIPELINE,
         ItemType.ENVIRONMENT,
         ItemType.EVENTSTREAM,
@@ -110,12 +118,15 @@ basic_item_parametrize = pytest.mark.parametrize(
         ItemType.ORG_APP,
         # ItemType.PLAN,
         ItemType.DATA_BUILD_TOOL_JOB,
+        ItemType.DATA_AGENT,
+        ItemType.OPERATIONS_AGENT,
     ],
 )
 
 import_update_existing_item_success_params = pytest.mark.parametrize(
     "item_type",
     [
+        ItemType.DEPLOYMENT_PLAN,
         ItemType.DATA_PIPELINE,
         ItemType.ENVIRONMENT,
         ItemType.EVENTSTREAM,
@@ -137,6 +148,8 @@ import_update_existing_item_success_params = pytest.mark.parametrize(
         ItemType.ORG_APP,
         ItemType.DATA_BUILD_TOOL_JOB,
         # ItemType.PLAN,
+        ItemType.DATA_AGENT,
+        ItemType.OPERATIONS_AGENT,
     ],
 )
 
@@ -168,6 +181,9 @@ import_create_new_item_success_params = pytest.mark.parametrize(
         ItemType.EVENT_SCHEMA_SET,
         ItemType.ORG_APP,
         # ItemType.PLAN,
+        ItemType.DEPLOYMENT_PLAN,
+        ItemType.DATA_AGENT,
+        ItemType.OPERATIONS_AGENT,
     ],
 )
 
@@ -234,6 +250,7 @@ mkdir_item_with_creation_payload_success_params = pytest.mark.parametrize(
 mv_item_to_item_success_params = pytest.mark.parametrize(
     "item_type",
     [
+        ItemType.DEPLOYMENT_PLAN,
         ItemType.DATA_PIPELINE,
         ItemType.KQL_DASHBOARD,
         ItemType.KQL_QUERYSET,
@@ -252,6 +269,8 @@ mv_item_to_item_success_params = pytest.mark.parametrize(
         ItemType.EVENT_SCHEMA_SET,
         ItemType.ORG_APP,
         # ItemType.PLAN,
+        ItemType.DATA_AGENT,
+        ItemType.OPERATIONS_AGENT,
     ],
 )
 
@@ -276,6 +295,7 @@ mv_item_to_item_type_mismatch_failure_params = pytest.mark.parametrize(
 mv_item_within_workspace_rename_success_params = pytest.mark.parametrize(
     "item_type",
     [
+        ItemType.DEPLOYMENT_PLAN,
         ItemType.DATA_PIPELINE,
         ItemType.KQL_DASHBOARD,
         ItemType.KQL_QUERYSET,
@@ -294,6 +314,8 @@ mv_item_within_workspace_rename_success_params = pytest.mark.parametrize(
         ItemType.EVENT_SCHEMA_SET,
         ItemType.ORG_APP,
         # ItemType.PLAN,
+        ItemType.DATA_AGENT,
+        ItemType.OPERATIONS_AGENT,
     ],
 )
 
@@ -360,6 +382,7 @@ set_item_metadata_success_params_complete = pytest.mark.parametrize(
 set_item_metadata_for_all_types_success_item_params = pytest.mark.parametrize(
     "item_type",
     [
+        ItemType.DEPLOYMENT_PLAN,
         ItemType.DATA_PIPELINE,
         ItemType.ENVIRONMENT,
         ItemType.EVENTSTREAM,
@@ -381,6 +404,8 @@ set_item_metadata_for_all_types_success_item_params = pytest.mark.parametrize(
         ItemType.ORG_APP,
         # ItemType.PLAN,
         ItemType.DATA_BUILD_TOOL_JOB,
+        ItemType.DATA_AGENT,
+        ItemType.OPERATIONS_AGENT,
     ],
 )
 
@@ -437,6 +462,7 @@ set_folder_success_params = pytest.mark.parametrize(
 export_item_with_extension_parameters = pytest.mark.parametrize(
     "item_type,expected_file_extension",
     [
+        (ItemType.DEPLOYMENT_PLAN, ".yml"),
         (ItemType.NOTEBOOK, ".ipynb"),
         (ItemType.SPARK_JOB_DEFINITION, ".json"),
         (ItemType.DATA_PIPELINE, ".json"),
@@ -455,12 +481,14 @@ export_item_with_extension_parameters = pytest.mark.parametrize(
         (ItemType.ORG_APP, ".json"),
         # (ItemType.PLAN, ".json"),
         (ItemType.DATA_BUILD_TOOL_JOB, ".json"),
+        (ItemType.OPERATIONS_AGENT, ".json"),
     ],
 )
 
 export_item_types_parameters = pytest.mark.parametrize(
     "item_type",
     [
+        ItemType.DEPLOYMENT_PLAN,
         ItemType.NOTEBOOK,
         ItemType.SPARK_JOB_DEFINITION,
         ItemType.DATA_PIPELINE,
@@ -483,6 +511,8 @@ export_item_types_parameters = pytest.mark.parametrize(
         ItemType.ORG_APP,
         ItemType.DATA_BUILD_TOOL_JOB,
         # ItemType.PLAN,
+        ItemType.DATA_AGENT,
+        ItemType.OPERATIONS_AGENT,
     ],
 )
 
@@ -495,12 +525,20 @@ export_item_format_parameters = pytest.mark.parametrize(
         (ItemType.SPARK_JOB_DEFINITION, "SparkJobDefinitionV2", [".json"], []),
         (ItemType.SEMANTIC_MODEL, "TMDL", [".pbism"], ["definition"]),
         (ItemType.SEMANTIC_MODEL, "TMSL", [".pbism", ".bim"], []),
+        pytest.param(
+            ItemType.DEPLOYMENT_PLAN,
+            "DeploymentPlanFormat",
+            [".yml"],
+            [],
+            id="DeploymentPlan-DeploymentPlanFormat",
+        ),
     ],
 )
 
 export_item_default_format_parameters = pytest.mark.parametrize(
     "item_type,expected_file_count",
     [
+        (ItemType.DEPLOYMENT_PLAN, 2),
         (ItemType.NOTEBOOK, 2),  # Default format for notebook is ipynb
         (ItemType.SPARK_JOB_DEFINITION, 2),
         (ItemType.DATA_PIPELINE, 2),
@@ -522,12 +560,15 @@ export_item_default_format_parameters = pytest.mark.parametrize(
         (ItemType.ORG_APP, 2),
         (ItemType.DATA_BUILD_TOOL_JOB, 2),
         # (ItemType.PLAN, 2),
+        (ItemType.DATA_AGENT, 2),
+        (ItemType.OPERATIONS_AGENT, 2),
     ],
 )
 
 export_item_invalid_format_parameters = pytest.mark.parametrize(
     "item_type,invalid_format",
     [
+        (ItemType.DEPLOYMENT_PLAN, ".txt"),
         (ItemType.NOTEBOOK, ".txt"),
         (ItemType.SPARK_JOB_DEFINITION, ".txt"),
         (ItemType.SEMANTIC_MODEL, ".txt"),
@@ -545,6 +586,8 @@ export_item_invalid_format_parameters = pytest.mark.parametrize(
         (ItemType.ORG_APP, ".txt"),
         # (ItemType.PLAN, ".txt"),
         (ItemType.DATA_BUILD_TOOL_JOB, ".txt"),
+        (ItemType.DATA_AGENT, ".txt"),
+        (ItemType.OPERATIONS_AGENT, ".txt"),
     ],
 )
 
@@ -561,6 +604,7 @@ cp_virtual_workspace_item_failure_params = pytest.mark.parametrize(
 cp_item_types_success_params = pytest.mark.parametrize(
     "item_type",
     [
+        ItemType.DEPLOYMENT_PLAN,
         ItemType.DATA_PIPELINE,
         ItemType.KQL_DASHBOARD,
         ItemType.KQL_QUERYSET,
@@ -580,12 +624,15 @@ cp_item_types_success_params = pytest.mark.parametrize(
         ItemType.ORG_APP,
         # ItemType.PLAN,
         ItemType.DATA_BUILD_TOOL_JOB,
+        ItemType.DATA_AGENT,
+        ItemType.OPERATIONS_AGENT,
     ],
 )
 
 cp_folder_item_types_success_params = pytest.mark.parametrize(
     "item_type",
     [
+        ItemType.DEPLOYMENT_PLAN,
         ItemType.DATA_PIPELINE,
         ItemType.KQL_DASHBOARD,
         ItemType.KQL_QUERYSET,
@@ -603,6 +650,8 @@ cp_folder_item_types_success_params = pytest.mark.parametrize(
         ItemType.ORG_APP,
         # ItemType.PLAN,
         ItemType.DATA_BUILD_TOOL_JOB,
+        ItemType.DATA_AGENT,
+        ItemType.OPERATIONS_AGENT,
     ],
 )
 
@@ -632,6 +681,7 @@ ls_item_folders_success_params = pytest.mark.parametrize(
 ls_folder_content_success_params = pytest.mark.parametrize(
     "item_type",
     [
+        ItemType.DEPLOYMENT_PLAN,
         ItemType.DATA_PIPELINE,
         ItemType.ENVIRONMENT,
         ItemType.EVENTHOUSE,
@@ -661,6 +711,8 @@ ls_folder_content_success_params = pytest.mark.parametrize(
         ItemType.ORG_APP,
         # ItemType.PLAN,
         ItemType.DATA_BUILD_TOOL_JOB,
+        ItemType.DATA_AGENT,
+        ItemType.OPERATIONS_AGENT,
     ],
 )
 
@@ -753,12 +805,13 @@ def vcr_instance(vcr_mode, request):
         before_record_request=process_request,
         before_record_response=process_response,
         path_transformer=vcr.VCR.ensure_suffix(".yaml"),
-        match_on=["method", "uri", "json_body"],
+        match_on=["method", "fabric_uri", "json_body"],
         ignore_hosts=["login.microsoftonline.com", "pypi.org"],
     )
 
     set_vcr_mode_env(vcr_mode)
 
+    vcr_instance.register_matcher("fabric_uri", _fabric_uri_matcher)
     vcr_instance.register_matcher("json_body", _json_body_matcher)
 
     return vcr_instance
@@ -780,8 +833,16 @@ def cassette_name(request):
     return cassette_name
 
 
+def _fabric_uri_matcher(r1, r2):
+    assert normalize_fabric_operation_uri(r1.uri) == normalize_fabric_operation_uri(
+        r2.uri
+    )
+
+
 def _json_body_matcher(r1, r2):
-    assert r1.method == r2.method and r1.uri == r2.uri
+    assert r1.method == r2.method and normalize_fabric_operation_uri(
+        r1.uri
+    ) == normalize_fabric_operation_uri(r2.uri)
 
     body1 = r1.body or b""
     body2 = r2.body or b""
@@ -1246,12 +1307,6 @@ def disable_cache():
 @pytest.fixture(autouse=True, scope="class")
 def disable_debug():
     state_config.set_config(fab_constant.FAB_DEBUG_ENABLED, "false")
-
-
-@pytest.fixture
-def mock_questionary_confirm():
-    with patch("questionary.confirm") as mock:
-        yield mock
 
 
 @pytest.fixture

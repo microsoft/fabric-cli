@@ -1,6 +1,7 @@
 # Copyright (c) Microsoft Corporation.
 # Licensed under the MIT License.
 
+import json
 import platform
 from unittest.mock import ANY, patch
 
@@ -186,6 +187,54 @@ class TestExport:
         assert sparkcompute_file.is_file(), "Expected Setting/Sparkcompute.yml"
 
         mock_print_done.assert_called_once()
+
+    def test_export_data_agent_item_success(
+        self,
+        item_factory,
+        cli_executor,
+        mock_print_done,
+        mock_print_warning,
+        tmp_path,
+    ):
+        """Test DataAgent export with nested Files/Config/ structure."""
+        item = item_factory(ItemType.DATA_AGENT)
+        mock_print_done.reset_mock()
+        mock_print_warning.reset_mock()
+
+        cli_executor.exec_command(
+            f"export {item.full_path} --output {str(tmp_path)} --force"
+        )
+
+        export_path = tmp_path / f"{item.display_name}.DataAgent"
+        assert export_path.is_dir()
+        assert {entry.name for entry in export_path.iterdir()} == {
+            ".platform",
+            "Files",
+        }
+
+        platform_file = export_path / ".platform"
+        assert platform_file.is_file(), "Expected .platform file at root"
+        platform_json = json.loads(platform_file.read_text(encoding="utf-8"))
+        assert platform_json["metadata"] == {
+            "type": "DataAgent",
+            "displayName": item.display_name,
+        }
+
+        data_agent_config = export_path / "Files" / "Config" / "data_agent.json"
+        assert data_agent_config.is_file(), "Expected Files/Config/data_agent.json"
+        assert json.loads(data_agent_config.read_text(encoding="utf-8")) == {
+            "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/dataAgent/definition/dataAgent/2.1.0/schema.json"
+        }
+
+        stage_config = export_path / "Files" / "Config" / "draft" / "stage_config.json"
+        assert stage_config.is_file(), "Expected Files/Config/draft/stage_config.json"
+        assert json.loads(stage_config.read_text(encoding="utf-8")) == {
+            "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/dataAgent/definition/stageConfiguration/1.0.0/schema.json",
+            "aiInstructions": None,
+        }
+
+        mock_print_done.assert_called_once()
+        mock_print_warning.assert_called_once()
 
     @export_item_types_parameters
     def test_export_item_invalid_output_path_failure(
@@ -387,6 +436,7 @@ class TestExport:
         )
 
         error_messages = {
+            ItemType.DEPLOYMENT_PLAN: "Invalid format. Only the following formats are supported: DeploymentPlanFormat",
             ItemType.NOTEBOOK: "Invalid format. Only the following formats are supported: .py, .ipynb",
             ItemType.SPARK_JOB_DEFINITION: "Invalid format. Only the following formats are supported: SparkJobDefinitionV1, SparkJobDefinitionV2",
             ItemType.SEMANTIC_MODEL: "Invalid format. Only the following formats are supported: TMDL, TMSL",
@@ -404,6 +454,8 @@ class TestExport:
             ItemType.ORG_APP: "Invalid format. No formats are supported",
             ItemType.PLAN: "Invalid format. No formats are supported",
             ItemType.DATA_BUILD_TOOL_JOB: "Invalid format. No formats are supported",
+            ItemType.DATA_AGENT: "Invalid format. No formats are supported",
+            ItemType.OPERATIONS_AGENT: "Invalid format. No formats are supported",
         }
 
         # Assert

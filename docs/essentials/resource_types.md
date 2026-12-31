@@ -28,6 +28,7 @@ Item types are the primary content resources within Fabric workspaces. Each type
 | `.Eventstream`         | Real-time data streams             |
 | `.Dashboard`           | Interactive dashboards             |
 | `.Datamart`            | Self-service data marts            |
+| `.DeploymentPlan`      | Ordered deployments and actions    |
 | `.CopyJob`             | Data copy operations               |
 | `.Environment`         | Spark environments                 |
 | `.MLExperiment`        | Machine learning experiments       |
@@ -55,6 +56,8 @@ Item types are the primary content resources within Fabric workspaces. Each type
 | `.OrgAppAudience`      | Organizational app audiences       |
 | `.Plan`                | Fabric plans                       |
 | `.WarehouseSnapshot`   | Point-in-time warehouse snapshots  |
+| `.DataAgent`           | Data agents (supersedes legacy AI skills) |
+| `.OperationsAgent`     | Operations agents (preview; user identity auth only) |
 
 ---
 

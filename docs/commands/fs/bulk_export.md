@@ -27,10 +27,11 @@ The `bulk-export` command exports all supported items from a workspace or folder
 ## Limitations
 
 - Folder-level bulk export is not supported when the folder contains an `Ontology` item.
+- `OperationsAgent` is in preview and supports user identity authentication only; service principal and managed identity authentication are not supported by the Fabric API when exporting `OperationsAgent` items.
 
 **Supported Item Types:**
 
-`AnomalyDetector`, `CopyJob`, `CosmosDBDatabase`, `DataBuildToolJob` `Dataflow`, `DataPipeline`, `DigitalTwinBuilder`, `DigitalTwinBuilderFlow`, `Environment`, `Eventhouse`, `EventSchemaSet`, `Eventstream`, `GraphModel`, `GraphQLApi`, `GraphQuerySet`, `KQLDashboard`, `KQLDatabase`, `KQLQueryset`, `Lakehouse`, `Map`, `MirroredDatabase`, `MLExperiment`, `MLModel`, `MountedDataFactory`, `Notebook`, `Ontology`, `OrgApp`, `OrgAppAudience`, `Plan`, `Reflex`, `Report`, `SemanticModel`, `SparkJobDefinition`, `SQLDatabase`, `UserDataFunction`, `VariableLibrary`
+`AnomalyDetector`, `CopyJob`, `CosmosDBDatabase`, `DataAgent`, `DataBuildToolJob`, `Dataflow`, `DataPipeline`, `DigitalTwinBuilder`, `DigitalTwinBuilderFlow`, `Environment`, `Eventhouse`, `EventSchemaSet`, `Eventstream`, `GraphModel`, `GraphQLApi`, `GraphQuerySet`, `KQLDashboard`, `KQLDatabase`, `KQLQueryset`, `Lakehouse`, `Map`, `MirroredDatabase`, `MLExperiment`, `MLModel`, `MountedDataFactory`, `Notebook`, `Ontology`, `OperationsAgent`, `OrgApp`, `OrgAppAudience`, `Plan`, `Reflex`, `Report`, `SemanticModel`, `SparkJobDefinition`, `SQLDatabase`, `UserDataFunction`, `VariableLibrary`
 
 Unsupported item types are automatically skipped and reported in the output summary.
 
@@ -45,7 +46,7 @@ fab bulk-export <path> -o <output_path> --recursive [-f]
 | Parameter | Description |
 |-----------|-------------|
 | `<path>` | Path to the workspace or folder to export. |
-| `-o, --output <output_path>` | Output directory path. Required. |
+| `-o, --output <output_path>` | Output directory path. Required. Must exist locally; use `.` or `./` for the current local directory. |
 | `--recursive` | Recursively export folder contents. Required for workspace and folder targets. |
 | `-f, --force` | Skip confirmation prompts. Exports without sensitivity label confirmation and proceeds when the output folder is not empty. Optional. |
 
@@ -57,6 +58,9 @@ fab bulk-export ws1.Workspace -o /tmp --recursive --force
 
 # Bulk-export a specific folder
 fab bulk-export ws1.Workspace/folder1.Folder -o /tmp --recursive --force
+
+# Bulk-export to the current local directory
+fab bulk-export ws1.Workspace -o ./ --recursive --force
 ```
 
 **Output:**
